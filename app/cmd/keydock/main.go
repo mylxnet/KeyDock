@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"keydock/internal/api"
+	"keydock/internal/auth"
 	"keydock/internal/config"
 	"keydock/internal/logx"
 	"keydock/internal/store"
@@ -93,6 +94,10 @@ func run() error {
 
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
+		// 迁移失败或结构不符时拒绝启动（D-2a-AQ1），提示从备份恢复。
+		if errors.Is(err, store.ErrMigrate) || errors.Is(err, store.ErrSchemaMismatch) {
+			return fmt.Errorf("%w；数据库结构异常，请从备份恢复", err)
+		}
 		return err
 	}
 	defer func() { _ = st.Close() }()
@@ -130,6 +135,8 @@ func run() error {
 		UserJS:    func() ([]byte, error) { return userJS, nil },
 		TestPages: testPages,
 		TestFS:    testFS,
+		Auth:      auth.New(st, auth.Config{Now: time.Now}),
+		Logger:    logger,
 	})
 
 	srv := &http.Server{

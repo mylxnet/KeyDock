@@ -64,7 +64,7 @@
 
 ## 7. 启动与状态（AWS Quick 执行）
 
-Agent 一律经 `scripts/run_agent.sh <阶段> <角色> <日志> -- <命令>` 启动，脚本自动在 `doc/tasks/STATUS.md` 写「已开始 / 已结束（退出码）」，Agent 不需要写状态；监督 agent 依据 `doc/tasks/MONITOR.md` 只读文档监视。测试第 1 次运行若在编码报告出现时仍未结束，由 AWS Quick 终止，避免与第 2 次重叠。
+Agent 一律经 `.agent/bin/start_stage.sh <阶段>`（内部调用 `.agent/bin/run_agent.sh`）启动，脚本自动在 `doc/tasks/STATUS.md` 写「已开始 / 已结束（退出码）」，Agent 不需要写状态；监督 agent 依据 `doc/tasks/MONITOR.md` 只读文档监视。测试第 1 次运行若在编码报告出现时仍未结束，由 AWS Quick 终止，避免与第 2 次重叠。
 
 ## 8. 用户测试约定
 

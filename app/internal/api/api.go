@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"keydock/internal/auth"
+	"keydock/internal/logx"
 	"keydock/internal/store"
 )
 
@@ -24,12 +26,17 @@ type Deps struct {
 	UserJS    func() ([]byte, error) // 生成油猴脚本内容
 	TestPages bool                   // 是否提供 /test/* 测试页（KD_TEST_PAGES=1）
 	TestFS    fs.FS                  // 测试页文件系统（仅 TestPages 为真时使用）
+	Auth      *auth.Service          // 认证服务；nil 时按 Store+Now 自动创建
+	Logger    *logx.Logger           // 可选：API 访问日志（不含请求体与敏感头）
 }
 
 // New 构造 HTTP 处理器。
 func New(d Deps) http.Handler {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Auth == nil && d.Store != nil {
+		d.Auth = auth.New(d.Store, auth.Config{Now: d.Now})
 	}
 	h := &handler{deps: d}
 	if d.Web != nil {
@@ -47,11 +54,12 @@ type handler struct {
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.setSecurityHeaders(w)
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.serveAPI(w, r)
+		return
+	}
+
 	switch {
-	case r.URL.Path == "/api/v1/status":
-		h.status(w, r)
-	case strings.HasPrefix(r.URL.Path, "/api/"):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	case r.URL.Path == "/keydock.user.js":
 		h.userJS(w, r)
 	case r.URL.Path == "/keydock.meta.js":

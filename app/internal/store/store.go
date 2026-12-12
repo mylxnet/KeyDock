@@ -23,6 +23,10 @@ var (
 	ErrNotFound = errors.New("store: not found")
 	// ErrInvalid 表示参数非法。
 	ErrInvalid = errors.New("store: invalid argument")
+	// ErrMigrate 表示迁移失败（已回滚，数据库保持迁移前结构）。
+	ErrMigrate = errors.New("store: migration failed")
+	// ErrSchemaMismatch 表示实际表结构与期望不一致。
+	ErrSchemaMismatch = errors.New("store: schema mismatch")
 )
 
 // writableProbeName 为可写性探测文件名。
@@ -67,8 +71,9 @@ type Store struct {
 }
 
 // migrationV1 返回阶段 0 的建表语句（PROJECT.md 第 4 节的 vault 与 settings）。
+// 不使用 IF NOT EXISTS：同名对象已存在时迁移失败并整事务回滚（D-2a-AQ1）。
 var migrationV1 = []string{
-	`CREATE TABLE IF NOT EXISTS vault(
+	`CREATE TABLE vault(
 		id INTEGER PRIMARY KEY CHECK(id=1),
 		kdf_salt BLOB,
 		kdf_iter INT,
@@ -82,7 +87,7 @@ var migrationV1 = []string{
 		schema_version INT,
 		created_at INT
 	)`,
-	`CREATE TABLE IF NOT EXISTS settings(
+	`CREATE TABLE settings(
 		key TEXT PRIMARY KEY,
 		value TEXT
 	)`,
@@ -90,7 +95,7 @@ var migrationV1 = []string{
 
 // migrationV2 为阶段 2a 新增的 8 张表与 4 个索引（PROJECT.md 第 4 节）。
 var migrationV2 = []string{
-	`CREATE TABLE IF NOT EXISTS items(
+	`CREATE TABLE items(
 		id TEXT PRIMARY KEY,
 		cipher TEXT,
 		rev INT,
@@ -99,8 +104,8 @@ var migrationV2 = []string{
 		deleted INT DEFAULT 0,
 		deleted_at INT
 	)`,
-	`CREATE INDEX IF NOT EXISTS idx_items_server_at ON items(server_at)`,
-	`CREATE TABLE IF NOT EXISTS item_history(
+	`CREATE INDEX idx_items_server_at ON items(server_at)`,
+	`CREATE TABLE item_history(
 		id INTEGER PRIMARY KEY,
 		item_id TEXT,
 		cipher TEXT,
@@ -109,8 +114,8 @@ var migrationV2 = []string{
 		replaced_at INT,
 		reason TEXT
 	)`,
-	`CREATE INDEX IF NOT EXISTS idx_history_item ON item_history(item_id, replaced_at)`,
-	`CREATE TABLE IF NOT EXISTS groups(
+	`CREATE INDEX idx_history_item ON item_history(item_id, replaced_at)`,
+	`CREATE TABLE groups(
 		id TEXT PRIMARY KEY,
 		cipher TEXT,
 		sort INT,
@@ -118,13 +123,13 @@ var migrationV2 = []string{
 		server_at INT,
 		deleted INT DEFAULT 0
 	)`,
-	`CREATE TABLE IF NOT EXISTS never_save(
+	`CREATE TABLE never_save(
 		id TEXT PRIMARY KEY,
 		cipher TEXT,
 		server_at INT,
 		deleted INT DEFAULT 0
 	)`,
-	`CREATE TABLE IF NOT EXISTS devices(
+	`CREATE TABLE devices(
 		id TEXT PRIMARY KEY,
 		name TEXT,
 		kind TEXT,
@@ -132,22 +137,22 @@ var migrationV2 = []string{
 		last_at INT,
 		last_ip TEXT
 	)`,
-	`CREATE TABLE IF NOT EXISTS sessions(
+	`CREATE TABLE sessions(
 		token_hash BLOB PRIMARY KEY,
 		device_id TEXT,
 		created_at INT,
 		expires_at INT
 	)`,
-	`CREATE INDEX IF NOT EXISTS idx_sessions_device ON sessions(device_id)`,
-	`CREATE TABLE IF NOT EXISTS unlock_log(
+	`CREATE INDEX idx_sessions_device ON sessions(device_id)`,
+	`CREATE TABLE unlock_log(
 		id INTEGER PRIMARY KEY,
 		device_id TEXT,
 		at INT,
 		ip TEXT,
 		result TEXT
 	)`,
-	`CREATE INDEX IF NOT EXISTS idx_unlock_device ON unlock_log(device_id, at)`,
-	`CREATE TABLE IF NOT EXISTS backups(
+	`CREATE INDEX idx_unlock_device ON unlock_log(device_id, at)`,
+	`CREATE TABLE backups(
 		file TEXT PRIMARY KEY,
 		kind TEXT,
 		size INT,
@@ -213,15 +218,21 @@ func OpenWith(path string, opt Options) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db, path: path, now: now}, nil
+	st := &Store{db: db, path: path, now: now}
+	// 迁移后逐表核对列名；结构不符时拒绝启动，避免带着错误结构运行（D-2a-AQ1）。
+	if err := st.VerifySchema(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return st, nil
 }
 
 // migrate 在一个事务内执行到当前 schema 版本的迁移，可重复执行。
-// 任一语句失败都会回滚，数据库保持迁移前的版本。
+// 任一语句失败都会回滚，数据库保持迁移前的版本，并返回包装 ErrMigrate 的错误。
 func migrate(db *sql.DB, now func() time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
-		return fmt.Errorf("store: 开始迁移事务失败: %w", err)
+		return fmt.Errorf("%w: 开始迁移事务失败: %v", ErrMigrate, err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -229,18 +240,18 @@ func migrate(db *sql.DB, now func() time.Time) error {
 		version INTEGER PRIMARY KEY,
 		applied_at INT NOT NULL
 	)`); err != nil {
-		return fmt.Errorf("store: 创建 schema_migrations 失败: %w", err)
+		return fmt.Errorf("%w: 创建 schema_migrations 失败: %v", ErrMigrate, err)
 	}
 
 	var current int
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
-		return fmt.Errorf("store: 读取 schema 版本失败: %w", err)
+		return fmt.Errorf("%w: 读取 schema 版本失败: %v", ErrMigrate, err)
 	}
 
 	// 兼容早期只含 version 列的 schema_migrations 文件（本项目阶段 1 含 applied_at）。
 	hasAppliedAt, err := migrationHasColumn(tx, "schema_migrations", "applied_at")
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrMigrate, err)
 	}
 	record := func(version int) error {
 		if hasAppliedAt {
@@ -254,29 +265,136 @@ func migrate(db *sql.DB, now func() time.Time) error {
 	if current < 1 {
 		for _, ddl := range migrationV1 {
 			if _, err := tx.Exec(ddl); err != nil {
-				return fmt.Errorf("store: 执行 v1 迁移失败: %w", err)
+				return fmt.Errorf("%w: 执行 v1 迁移失败: %v", ErrMigrate, err)
 			}
 		}
 		if err := record(1); err != nil {
-			return fmt.Errorf("store: 记录 v1 迁移失败: %w", err)
+			return fmt.Errorf("%w: 记录 v1 迁移失败: %v", ErrMigrate, err)
 		}
 	}
 
 	if current < 2 {
 		for _, ddl := range migrationV2 {
 			if _, err := tx.Exec(ddl); err != nil {
-				return fmt.Errorf("store: 执行 v2 迁移失败: %w", err)
+				return fmt.Errorf("%w: 执行 v2 迁移失败: %v", ErrMigrate, err)
 			}
 		}
 		if err := record(2); err != nil {
-			return fmt.Errorf("store: 记录 v2 迁移失败: %w", err)
+			return fmt.Errorf("%w: 记录 v2 迁移失败: %v", ErrMigrate, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: 提交迁移事务失败: %w", err)
+		return fmt.Errorf("%w: 提交迁移事务失败: %v", ErrMigrate, err)
 	}
 	return nil
+}
+
+// expectedTable 描述一张表期望的列集合。
+type expectedTable struct {
+	name string
+	cols []string
+}
+
+// expectedTables 为 schema 2 的全部业务表与列（列名集合须完全一致）。
+var expectedTables = []expectedTable{
+	{"vault", []string{"id", "kdf_salt", "kdf_iter", "server_salt", "auth_hash", "wrapped_vk",
+		"rk_salt", "rk_auth_hash", "wrapped_vk_rk", "vault_version", "schema_version", "created_at"}},
+	{"settings", []string{"key", "value"}},
+	{"items", []string{"id", "cipher", "rev", "updated_at", "server_at", "deleted", "deleted_at"}},
+	{"item_history", []string{"id", "item_id", "cipher", "rev", "updated_at", "replaced_at", "reason"}},
+	{"groups", []string{"id", "cipher", "sort", "updated_at", "server_at", "deleted"}},
+	{"never_save", []string{"id", "cipher", "server_at", "deleted"}},
+	{"devices", []string{"id", "name", "kind", "first_at", "last_at", "last_ip"}},
+	{"sessions", []string{"token_hash", "device_id", "created_at", "expires_at"}},
+	{"unlock_log", []string{"id", "device_id", "at", "ip", "result"}},
+	{"backups", []string{"file", "kind", "size", "created_at"}},
+}
+
+// VerifySchema 按期望列名逐表核对（PRAGMA table_info，列名集合须完全一致）。
+// 缺表、多列、少列或列名不符均返回包装 ErrSchemaMismatch 的错误，信息含表名与差异。
+func (s *Store) VerifySchema() error {
+	for _, t := range expectedTables {
+		got, err := s.tableColumns(t.name)
+		if err != nil {
+			return fmt.Errorf("%w: 读取表 %s 结构失败: %v", ErrSchemaMismatch, t.name, err)
+		}
+		if diff := diffColumns(t.cols, got); diff != "" {
+			return fmt.Errorf("%w: 表 %s %s", ErrSchemaMismatch, t.name, diff)
+		}
+	}
+
+	// schema_migrations 兼容仅有 version 列的旧库；存在 applied_at 时也须是本项目的结构。
+	got, err := s.tableColumns("schema_migrations")
+	if err != nil {
+		return fmt.Errorf("%w: 读取表 schema_migrations 结构失败: %v", ErrSchemaMismatch, err)
+	}
+	hasVersion, extra := false, []string(nil)
+	for _, c := range got {
+		switch c {
+		case "version":
+			hasVersion = true
+		case "applied_at":
+			// 旧库可能没有该列，存在时接受。
+		default:
+			extra = append(extra, c)
+		}
+	}
+	if !hasVersion || len(extra) > 0 {
+		return fmt.Errorf("%w: 表 schema_migrations 列不符: 期望含 version（可选 applied_at），实际 %v", ErrSchemaMismatch, got)
+	}
+	return nil
+}
+
+// tableColumns 返回表的列名列表（保持 PRAGMA 顺序）；表不存在时返回空列表。
+func (s *Store) tableColumns(table string) ([]string, error) {
+	rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var cols []string
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return nil, err
+		}
+		cols = append(cols, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return cols, nil
+}
+
+// diffColumns 比较期望与实际列集合，一致时返回空串，否则返回中文差异描述。
+func diffColumns(want, got []string) string {
+	wantSet := make(map[string]bool, len(want))
+	gotSet := make(map[string]bool, len(got))
+	for _, c := range want {
+		wantSet[c] = true
+	}
+	for _, c := range got {
+		gotSet[c] = true
+	}
+	var missing, extra []string
+	for _, c := range want {
+		if !gotSet[c] {
+			missing = append(missing, c)
+		}
+	}
+	for _, c := range got {
+		if !wantSet[c] {
+			extra = append(extra, c)
+		}
+	}
+	if len(missing) == 0 && len(extra) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("列不符：缺少 %v，多出 %v（期望 %v，实际 %v）", missing, extra, want, got)
 }
 
 // migrationHasColumn 判断指定表是否包含某列（在迁移事务内使用）。
