@@ -207,6 +207,7 @@ var sharedFiles = map[string]bool{
 	"crypto.js": true,
 	"psl.js":    true,
 	"api.js":    true,
+	"csv.js":    true,
 }
 
 // shared 提供后台与油猴脚本共用的前端模块（Content-Type 固定为 JavaScript）。

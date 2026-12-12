@@ -5,3 +5,4 @@
 require('./crypto.test.js');
 require('./psl.test.js');
 require('./api.test.js');
+require('./test_csv.js');

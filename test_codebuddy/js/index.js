@@ -12,3 +12,6 @@ require('./t05_psl.test.js');
 require('./s3_api.test.js');
 require('./s3_vault.test.js');
 require('./s3_static.test.js');
+// 阶段 4a
+require('./s4a_csv.test.js');
+require('./s4a_static.test.js');

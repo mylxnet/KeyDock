@@ -155,10 +155,17 @@ td.ops .btn { margin-left: 4px; }
 .list .it .nowrap { white-space: nowrap; }
 .kind { font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--k-line); white-space: nowrap; }
 .kind.manual { color: var(--k-acc); border-color: var(--k-acc); }
+.prog { height: 8px; background: var(--k-line2); border-radius: 4px; overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--k-acc); transition: width .15s; }
+.log { font: 12px/1.6 var(--k-mono); background: var(--k-sub); border: 1px solid var(--k-line2); border-radius: 6px; height: 150px; overflow: auto; padding: 8px 10px; margin-top: 10px; white-space: pre-wrap; }
+.drop { border: 2px dashed var(--k-line); border-radius: 8px; padding: 26px; text-align: center; color: var(--k-mut); }
+.drop.over { border-color: var(--k-acc); background: var(--k-acc-bg); }
 .st { font-size: 12px; padding: 1px 8px; border-radius: 9px; }
 .st.new { background: var(--k-acc-bg); color: var(--k-acc); }
 .st.dup { background: var(--k-warn-bg); color: var(--k-warn); }
 .st.same { background: var(--k-sub); color: var(--k-faint); }
+.st.fdup { background: var(--k-sub); color: var(--k-warn); }
+.st.bad { background: var(--k-danger-bg); color: var(--k-danger); }
 
 /* 弹窗 */
 .mask { position: fixed; inset: 0; background: rgba(8, 16, 15, .45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }

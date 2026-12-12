@@ -25,6 +25,9 @@
   var api = null;
   var vault = null;
   var statusInfo = { version: '', serverTime: 0 };
+  var Csv = root.KDCsv;
+  // 导入页状态：fname + KDCsv.parse 返回的 rows；离开页面后保留，取消/完成后清空。
+  var imp = { fname: '', rows: [] };
 
   var state = {
     page: 'items',
@@ -187,13 +190,15 @@
 
     if (!unlocked) {
       main.innerHTML = '';
+      // 锁定时丢弃导入预览中的明文密码。
+      imp = { fname: '', rows: [] };
       if (vault.state === 'uninit') renderInit(main);
       else renderUnlock(main);
       return;
     }
     if (state.page === 'items') renderItemsPage(main);
     else if (state.page === 'settings') renderSettingsPage(main);
-    else if (state.page === 'import') renderPlaceholderPage(main, '导入 Edge 密码');
+    else if (state.page === 'import') renderImportPage(main);
     else renderPlaceholderPage(main, '设备');
     updateSyncText();
   }
@@ -787,6 +792,349 @@
         }
       }
     });
+  }
+
+  // ---------- 导入页（Edge CSV） ----------
+
+  // prototype/index.html 的示例数据原样保留；密码均为演示用假数据。
+  var SAMPLE = 'name,url,username,password,note\n' +
+    '淘宝,https://login.taobao.com/,mylxnet,Tb#2026safe,\n' +
+    '淘宝,https://login.taobao.com/,lin_shop,Shop2026!,\n' +
+    '京东,https://passport.jd.com/new/login.aspx,138****6621,Jd!new2026,\n' +
+    '知乎,https://www.zhihu.com/signin,mylxnet,Zh#old11,\n' +
+    '知乎,https://www.zhihu.com/signin,mylxnet,Zh#9981,\n' +
+    'GitHub,https://github.com/login,mylxnet,gh_new2026,\n' +
+    '百度,https://passport.baidu.com/,mylxnet,Bd2026@@,\n' +
+    '网易邮箱,https://mail.163.com/,mylxnet@163.com,Wy!7766,\n' +
+    ',https://broken.example/,,,\n' +
+    '腾讯云,https://cloud.tencent.com/login,100023456,Tx@cloud1,';
+
+  var IMP_ACT = { keep: '保留现有', over: '用 CSV 覆盖', both: '两个都保留' };
+  var IMP_STL = { new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复' };
+
+  function importCounted(r) {
+    return r.on && (r.st === 'new' || (r.st === 'dup' && r.act !== 'keep'));
+  }
+
+  // 用 CSSOM 设置布局细节，避免 CSP 禁止的内联 style 属性。
+  function setStyle(el, props) {
+    if (!el) return;
+    Object.keys(props).forEach(function (k) { el.style[k] = props[k]; });
+  }
+
+  function renderImportPage(main) {
+    main.innerHTML = '<div class="page"><h2>导入 Edge 密码</h2>' +
+      '<div class="sec" id="impA"><div class="drop" id="drop">' +
+      '把 Edge 导出的 CSV 拖到这里，或 <button class="lnk" id="pickFile" type="button">选择文件</button>' +
+      '<input type="file" id="fi" accept=".csv" class="hide">' +
+      '<div class="note" id="dropNote">Edge：设置 → 密码 → 导出密码。文件只在浏览器里读取和加密。</div>' +
+      '<div class="row" id="demoRow"><button class="btn sm" id="demo" type="button">用示例数据演示</button></div>' +
+      '</div><div id="fierr"></div></div>' +
+      '<div id="impB"></div></div>';
+
+    setStyle($('#dropNote'), { marginTop: '6px' });
+    setStyle($('#demoRow'), { marginTop: '10px' });
+    setStyle($('#fierr'), { marginTop: '10px' });
+
+    var dr = $('#drop');
+    dr.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      if (state.busy) return;
+      dr.classList.add('over');
+    });
+    dr.addEventListener('dragleave', function () { dr.classList.remove('over'); });
+    dr.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dr.classList.remove('over');
+      if (state.busy) return;
+      readImportFile(e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files[0] : null);
+    });
+
+    $('#pickFile').addEventListener('click', function () {
+      if (state.busy) return;
+      $('#fi').click();
+    });
+    $('#fi').addEventListener('change', function (e) {
+      if (state.busy) return;
+      readImportFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    $('#demo').addEventListener('click', function () {
+      if (state.busy) return;
+      parseImportText(SAMPLE, '示例.csv');
+    });
+
+    if (imp.rows && imp.rows.length) renderImportPreview();
+    if (state.busy) {
+      disableImportInputs('#impA');
+      disableImportInputs('#impB');
+    }
+  }
+
+  function disableImportInputs(scope) {
+    $$(scope + ' input, ' + scope + ' button, ' + scope + ' select').forEach(function (el) {
+      el.disabled = true;
+    });
+  }
+
+  function showImportError(message) {
+    imp = { fname: '', rows: [] };
+    var box = $('#fierr');
+    if (box) box.innerHTML = message ? '<div class="errbox">' + esc(message) + '</div>' : '';
+    var preview = $('#impB');
+    if (preview) preview.innerHTML = '';
+  }
+
+  // 选择文件后立即校验：后缀、大小、表头、条数；错误不等到点击导入。
+  function readImportFile(file) {
+    if (!file) return;
+    if (!/\.csv$/i.test(file.name || '')) { showImportError('请选择 .csv 文件'); return; }
+    if (file.size > 20 * 1024 * 1024) { showImportError('文件超过 20 MB'); return; }
+    var reader = new root.FileReader();
+    reader.onload = function () {
+      parseImportText(String(reader.result || '').replace(/^\uFEFF/, ''), file.name);
+    };
+    reader.onerror = function () { showImportError('读取文件失败'); };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function parseImportText(text, fname) {
+    if (!Csv || typeof Csv.parse !== 'function') {
+      showImportError('导入模块未加载，请刷新页面');
+      return;
+    }
+    var parsed;
+    try {
+      parsed = Csv.parse(text, fname, vault.items());
+    } catch (e) {
+      showImportError(e && e.message ? e.message : '无法解析 CSV 文件');
+      return;
+    }
+    imp = { fname: parsed.fname, rows: parsed.rows };
+    var box = $('#fierr');
+    if (box) box.innerHTML = '';
+    renderImportPreview();
+  }
+
+  function renderImportPreview() {
+    var R = imp.rows;
+    var count = function (st) {
+      return R.filter(function (r) { return r.st === st; }).length;
+    };
+    var dupCount = count('dup');
+
+    var dupAll = '';
+    if (dupCount) {
+      dupAll = '<label class="mut" id="dupAllLabel">密码不同的条目全部设为</label>' +
+        '<select id="dupall"><option value="">选择…</option>' +
+        Object.keys(IMP_ACT).map(function (k) {
+          return '<option value="' + k + '">' + IMP_ACT[k] + '</option>';
+        }).join('') + '</select>';
+    }
+
+    var rowsHtml = R.map(function (r) {
+      var statusText = r.st === 'bad' ? (r.url ? '缺少密码' : '网址无效') : IMP_STL[r.st];
+      var statusTitle = r.st === 'fdup'
+        ? ' title="同一账号在文件里出现多次，只导入靠后的一行"' : '';
+      var nameCell = r.title ? esc(r.title) : '<span class="mut">—</span>';
+      var userCell = r.user ? esc(r.user) : '<span class="mut">—</span>';
+      var ops = r.st === 'dup'
+        ? '<select data-a="' + r.k + '">' + Object.keys(IMP_ACT).map(function (k) {
+          return '<option value="' + k + '"' + (r.act === k ? ' selected' : '') + '>' +
+            IMP_ACT[k] + '</option>';
+        }).join('') + '</select>'
+        : '<span class="mut">—</span>';
+      return '<tr>' +
+        '<td><input type="checkbox" data-k="' + r.k + '"' + (r.on ? ' checked' : '') +
+        (r.st === 'new' || r.st === 'dup' ? '' : ' disabled') + '></td>' +
+        '<td>' + nameCell + '</td>' +
+        '<td title="' + esc(r.url) + '">' + esc(r.url) + '</td>' +
+        '<td>' + userCell + '</td>' +
+        '<td><span class="st ' + r.st + '"' + statusTitle + '>' + statusText + '</span></td>' +
+        '<td>' + ops + '</td></tr>';
+    }).join('');
+
+    var preview = $('#impB');
+    preview.innerHTML = '<div class="sec"><h3>预览：' + esc(imp.fname) + '</h3>' +
+      '<div class="row" id="impStats">' +
+      '<span><span class="st new">新增</span> ' + count('new') + '</span>' +
+      '<span><span class="st dup">密码不同</span> ' + dupCount + '</span>' +
+      '<span><span class="st same">完全相同</span> ' + count('same') + '</span>' +
+      '<span><span class="st fdup">文件内重复</span> ' + count('fdup') + '</span>' +
+      '<span><span class="st bad">无法导入</span> ' + count('bad') + '</span>' +
+      '<span class="sp"></span>' + dupAll + '</div>' +
+      '<div class="tblwrap" id="impTblwrap"><table><colgroup><col><col><col><col><col><col></colgroup>' +
+      '<thead><tr><th><input type="checkbox" id="ca"></th><th>名称</th><th>网址</th>' +
+      '<th>用户名</th><th>状态</th><th>处理</th></tr></thead>' +
+      '<tbody>' + rowsHtml + '</tbody></table></div>' +
+      '<div class="note" id="impNote">「用 CSV 覆盖」时旧密码进入历史版本；「两个都保留」会另存为一个新账号。</div>' +
+      '<div class="row end" id="impActions"><span class="mut" id="selc"></span>' +
+      '<button class="btn" id="cancelImp" type="button">取消</button>' +
+      '<button class="btn pri" id="go" type="button">加密并导入</button></div>' +
+      '<div id="run" class="hide"><div class="prog"><i id="pg"></i></div><div class="log" id="lg"></div></div>' +
+      '</div>';
+
+    setStyle($('#impStats'), { marginBottom: '12px', flexWrap: 'wrap', gap: '14px' });
+    setStyle($('#impTblwrap'), { maxHeight: '320px' });
+    setStyle($('#impNote'), { marginTop: '8px' });
+    setStyle($('#impActions'), { marginTop: '14px' });
+    setStyle($('#selc'), { marginRight: 'auto' });
+    setStyle($('#run'), { marginTop: '14px' });
+    setStyle($('#dupAllLabel'), { fontSize: '13px' });
+
+    var widths = ['44px', '18%', '28%', '20%', '104px', '140px'];
+    $$('#impTblwrap col').forEach(function (col, i) {
+      setStyle(col, { width: widths[i] });
+    });
+    $$('#impTblwrap tbody select').forEach(function (sel) {
+      setStyle(sel, { width: '100%', padding: '3px 6px' });
+    });
+
+    function updateImportCount() {
+      var n = R.filter(importCounted).length;
+      var label = $('#selc');
+      if (label) label.textContent = '将导入 ' + n + ' 条';
+      var go = $('#go');
+      if (go) go.disabled = !n || state.busy;
+    }
+
+    $$('#impTblwrap tbody input[type=checkbox]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        R[Number(box.getAttribute('data-k'))].on = box.checked;
+        updateImportCount();
+      });
+    });
+    $$('#impTblwrap tbody select').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        R[Number(sel.getAttribute('data-a'))].act = sel.value;
+        updateImportCount();
+      });
+    });
+    if ($('#dupall')) {
+      $('#dupall').addEventListener('change', function (e) {
+        var v = e.target.value;
+        if (!v) return;
+        R.forEach(function (r) { if (r.st === 'dup') r.act = v; });
+        $$('#impTblwrap tbody select').forEach(function (sel) { sel.value = v; });
+        e.target.value = '';
+        updateImportCount();
+      });
+    }
+    $('#ca').addEventListener('change', function (e) {
+      var on = e.target.checked;
+      $$('#impTblwrap tbody input[type=checkbox]').forEach(function (box) {
+        if (box.disabled) return;
+        box.checked = on;
+        R[Number(box.getAttribute('data-k'))].on = on;
+      });
+      updateImportCount();
+    });
+    $('#cancelImp').addEventListener('click', function () {
+      if (state.busy) return;
+      imp = { fname: '', rows: [] };
+      renderImportPage(main);
+    });
+    $('#go').addEventListener('click', function () { runImport(); });
+
+    updateImportCount();
+  }
+
+  // 找与 CSV 行主机名 + 用户名相同的现有账号（与 KDCsv 的分类规则一致）。
+  function findImportExisting(row) {
+    var list = vault.items();
+    var host = hostOf(row.url);
+    for (var i = 0; i < list.length; i++) {
+      if (hostOf(list[i].url) === host && list[i].username === row.user) return list[i];
+    }
+    return null;
+  }
+
+  function importErrorText(e) {
+    if (!e) return '失败';
+    if (e.name === 'KDConflict') return '冲突（该账号已在其他设备修改）';
+    return e.message || e.code || '失败';
+  }
+
+  async function runImport() {
+    if (state.busy) return;
+    var sel = imp.rows.filter(importCounted);
+    if (!sel.length) return;
+    var fname = imp.fname;
+
+    setBusy(true);
+    disableImportInputs('#impA');
+    disableImportInputs('#impB');
+    var go = $('#go');
+    if (go) go.disabled = true;
+    var runBox = $('#run');
+    if (runBox) runBox.classList.remove('hide');
+
+    var pg = $('#pg');
+    var lg = $('#lg');
+    function log(text) {
+      if (!lg) return;
+      lg.textContent += '[' + new Date().toLocaleTimeString() + '] ' + text + '\n';
+      lg.scrollTop = lg.scrollHeight;
+    }
+
+    log('开始导入 ' + sel.length + ' 条，在浏览器内用 AES-256-GCM 加密');
+    var success = 0;
+    var fail = 0;
+    for (var i = 0; i < sel.length; i++) {
+      var r = sel[i];
+      var label = r.st === 'new' ? '新增' : (r.act === 'over' ? '覆盖' : '另存');
+      try {
+        if (r.st === 'dup' && r.act === 'over') {
+          var ex = findImportExisting(r);
+          if (!ex) throw new Error('找不到现有账号');
+          await vault.saveItem({
+            id: ex.id, title: ex.title, url: ex.url, username: ex.username,
+            groupId: ex.groupId, password: r.pw
+          });
+        } else {
+          var title = r.title || hostOf(r.url);
+          if (r.st === 'dup') title += '（导入）';
+          await vault.saveItem({
+            title: title, url: r.url, username: r.user, password: r.pw, groupId: ''
+          });
+        }
+        success++;
+        log(label + '  ' + hostOf(r.url) + '  ' + r.user + '  ✓');
+      } catch (e) {
+        // 单条失败不中断，继续下一条。
+        fail++;
+        log(label + '  ' + hostOf(r.url) + '  ' + r.user + '  ✗ ' + importErrorText(e));
+      }
+      if (pg) pg.style.width = ((i + 1) / sel.length * 90) + '%';
+      // 让浏览器有机会重绘进度条与日志。
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
+    }
+
+    log('上传密文到服务端…');
+    if (pg) pg.style.width = '100%';
+    log('完成：成功 ' + success + ' 条，失败 ' + fail + ' 条');
+
+    setBusy(false);
+    // 清空导入状态：完成后离开本页再回来时不再重复导入同一份文件。
+    imp = { fname: '', rows: [] };
+
+    if (runBox) {
+      var ok = document.createElement('div');
+      ok.className = 'okbox';
+      ok.style.marginTop = '10px';
+      ok.innerHTML = '导入完成。CSV 里的密码是明文，请删除本地的 ' + esc(fname) + '。 ' +
+        '<button class="lnk" id="goItems" type="button">查看账号</button>';
+      runBox.appendChild(ok);
+      var link = $('#goItems');
+      if (link) {
+        link.addEventListener('click', function () {
+          state.page = 'items';
+          render();
+        });
+      }
+    }
+    // 预览区保持禁用（与 demo 一致），上传区恢复可用以便导入下一个文件。
+    $$('#impA input, #impA button').forEach(function (el) { el.disabled = false; });
   }
 
   // ---------- 设置页与占位页 ----------

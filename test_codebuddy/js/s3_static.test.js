@@ -14,6 +14,8 @@ const EXPECTED_SCRIPTS = [
   'shared/crypto.js',
   'shared/psl.js',
   'shared/api.js',
+  // 阶段 4a 接口第 1 节：shared/csv.js 位于 api.js 之后、vault.js 之前。
+  'shared/csv.js',
   'js/vault.js',
   'test-assist.js',
   'js/ui.js',
