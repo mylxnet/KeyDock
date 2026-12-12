@@ -1,0 +1,98 @@
+/* 密钥坞 KeyDock 阶段 0 占位页样式，跟随系统浅色/深色。 */
+:root {
+  --bg: #f5f7f6;
+  --fg: #17211f;
+  --muted: #5b6b67;
+  --card: #ffffff;
+  --acc: #0f766e;
+  --acc-fg: #ffffff;
+  --line: #e2e8e6;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1412;
+    --fg: #e7efec;
+    --muted: #9ab0aa;
+    --card: #141d1a;
+    --acc: #2dd4bf;
+    --acc-fg: #06201c;
+    --line: #24332f;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.card {
+  width: min(92vw, 420px);
+  padding: 32px 28px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .08);
+}
+
+.logo img {
+  width: 56px;
+  height: 56px;
+  display: block;
+  margin: 0 auto 14px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+h1 small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sub {
+  margin: 8px 0 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.version {
+  display: inline-block;
+  margin: 0 0 18px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--acc) 14%, transparent);
+  color: var(--acc);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--fg);
+}

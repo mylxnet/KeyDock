@@ -1,0 +1,241 @@
+// Package api 实现阶段 0 的 HTTP 接口与静态页面路由。
+package api
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+
+	"keydock/internal/store"
+)
+
+// Deps 为 api 的依赖注入项。
+type Deps struct {
+	Version string
+	Store   *store.Store
+	Now     func() time.Time       // 可注入时钟
+	Web     fs.FS                  // 后台静态文件（生产为 embed，测试可传 fstest.MapFS）
+	UserJS  func() ([]byte, error) // 生成油猴脚本内容
+}
+
+// New 构造 HTTP 处理器。
+func New(d Deps) http.Handler {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	h := &handler{deps: d}
+	if d.Web != nil {
+		h.files = http.FileServer(http.FS(d.Web))
+	}
+	return h
+}
+
+type handler struct {
+	deps  Deps
+	files http.Handler
+}
+
+// ServeHTTP 统一设置安全头后分发路由。
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.setSecurityHeaders(w)
+
+	switch {
+	case r.URL.Path == "/api/v1/status":
+		h.status(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/"):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "接口不存在")
+	case r.URL.Path == "/keydock.user.js":
+		h.userJS(w, r)
+	case r.URL.Path == "/keydock.meta.js":
+		h.userMeta(w, r)
+	case r.URL.Path == "/":
+		h.index(w, r)
+	default:
+		h.static(w, r)
+	}
+}
+
+func (h *handler) setSecurityHeaders(w http.ResponseWriter) {
+	hdr := w.Header()
+	hdr.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Referrer-Policy", "no-referrer")
+	hdr.Set("Strict-Transport-Security", "max-age=31536000")
+}
+
+func (h *handler) status(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+
+	inited := false
+	if h.deps.Store != nil {
+		v, err := h.deps.Store.Inited()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL", "读取 vault 状态失败")
+			return
+		}
+		inited = v
+	}
+
+	sess := "kept"
+	if _, err := r.Cookie("kd_sess"); err != nil {
+		sess = "new"
+		value, err := randomToken()
+		if err == nil {
+			// 无 Expires/Max-Age：浏览器会话 cookie，重启浏览器后消失。
+			http.SetCookie(w, &http.Cookie{
+				Name:     "kd_sess",
+				Value:    value,
+				Path:     "/",
+				Secure:   true,
+				HttpOnly: true,
+				SameSite: http.SameSiteNoneMode,
+			})
+		}
+	}
+
+	body := map[string]any{
+		"inited":     inited,
+		"version":    h.deps.Version,
+		"serverTime": h.deps.Now().UnixMilli(),
+		"sess":       sess,
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (h *handler) index(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	if h.deps.Web == nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "静态文件不可用")
+		return
+	}
+	data, err := fs.ReadFile(h.deps.Web, "index.html")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "读取首页失败")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+func (h *handler) static(w http.ResponseWriter, r *http.Request) {
+	if h.files == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "资源不存在")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	h.files.ServeHTTP(w, r)
+}
+
+func (h *handler) userJS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	if h.deps.UserJS == nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "脚本不可用")
+		return
+	}
+	data, err := h.deps.UserJS()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "生成脚本失败")
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+func (h *handler) userMeta(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	if h.deps.UserJS == nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "脚本不可用")
+		return
+	}
+	data, err := h.deps.UserJS()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "生成脚本失败")
+		return
+	}
+	meta, err := extractMeta(data)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(meta)
+	}
+}
+
+const (
+	metaStart = "// ==UserScript=="
+	metaEnd   = "// ==/UserScript=="
+)
+
+// extractMeta 只保留 UserScript 元数据块（含起止标记）。
+func extractMeta(data []byte) ([]byte, error) {
+	start := bytes.Index(data, []byte(metaStart))
+	if start < 0 {
+		return nil, fmt.Errorf("脚本缺少 %s 元数据块", metaStart)
+	}
+	end := bytes.Index(data[start:], []byte(metaEnd))
+	if end < 0 {
+		return nil, fmt.Errorf("脚本缺少 %s 结束标记", metaEnd)
+	}
+	block := data[start : start+end+len(metaEnd)]
+	// 末尾补一个换行，便于客户端按文本处理。
+	out := make([]byte, len(block), len(block)+1)
+	copy(out, block)
+	if len(out) == 0 || out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return out, nil
+}
+
+func randomToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// writeError 输出统一错误体 {"error":{"code","message"}}。
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]string{
+			"code":    code,
+			"message": message,
+		},
+	})
+}

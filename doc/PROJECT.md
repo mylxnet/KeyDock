@@ -135,13 +135,11 @@ CREATE TABLE backups(file TEXT PRIMARY KEY, kind TEXT, size INT, created_at INT)
 3. 客户端拉取：`GET /sync?since=cursor`，合并到本地缓存，更新 cursor。
 4. 时钟：`/status.serverTime` 与本机相差 > 5 分钟时提示。
 
-### 6.2 油猴脚本解锁状态（阶段 0 验证）
-- 方案：VK 以原始字节加密后存于 `GM_setValue('kd.session')`，同时存 `sessionMark`。
-- 「浏览器会话标识」候选：
-  1. Tampermonkey 后台在浏览器启动后首次执行时的 `GM_getValue('kd.boot')` 对照 `performance.timeOrigin` 无法跨标签共享 → 不采用；
-  2. 利用 `GM_cookie`/会话 cookie：在 NAS 域写入一个无过期时间的会话 cookie，浏览器关闭即消失；脚本每次读取，cookie 不在则清除 `kd.session`。
-  3. 用 `GM_getTab`/`GM_saveTab` 不能跨标签。
-- 阶段 0 用候选 2 实测 Edge / Chrome / Firefox；不可行时回到用户处决策。
+### 6.2 油猴脚本解锁状态（阶段 0 已验证，2026-12-12）
+- 服务端在请求不带 `kd_sess` 时下发会话 cookie `kd_sess=<随机>; Path=/; Secure; HttpOnly; SameSite=None`（无 Expires），浏览器关闭即消失。
+- 脚本解锁后把 VK 加密存入 `GM_setValue('kd.session')`，并记录当时的 `kd_sess` 绑定值（服务端在 status 中返回该会话的不可逆标识）；每次使用前请求 status，`sess=new` 或标识不一致即清除 `kd.session`，回到锁定状态。
+- 实测：Chrome、Edge、Firefox 完全关闭浏览器后均为 `sess=new`；GM_cookie 在 localhost 下写入失败，不采用。
+- 注意：Edge「启动增强」或「继续上次浏览」会让浏览器后台常驻，此时不会锁定，写入 README 故障排查。
 
 ### 6.3 表单识别（detect.js）
 - 候选密码框：`input[type=password]` 且可见（尺寸 > 0、非 `display:none`/`visibility:hidden`、不在屏幕外）。
@@ -204,7 +202,7 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 
 1. 检查已有工具：`go version`、`docker version`、`node --version`（node 仅用于前端语法检查与浏览器测试辅助）。
 2. Go 未安装或低于 1.22：从 `https://golang.google.cn/dl/` 下载 1.22.x 解压到 `~/.local/go`（不改系统目录）。
-3. Go 代理：`go env -w GOPROXY=https://goproxy.cn,direct`（用户级）。
+3. Go 代理：通过命令前缀设置 `GOPROXY=https://mirrors.aliyun.com/goproxy/,https://goproxy.cn,direct`（不写全局配置）；Go 实际版本 1.27.0，代码按 1.22 写；SQLite 驱动锁定 `modernc.org/sqlite v1.35.0`（更高版本要求 Go 1.26）。
 4. 依赖缓存与构建输出：`~/build/keydock`，不写入项目目录。
 5. 浏览器测试：在 Windows 用 Edge 打开 `test/*.html`，或使用浏览器工具自动化。
 
@@ -221,7 +219,7 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 
 1. NAS 上确认 `ss -tlnp | grep :10086` 无输出；路由器 / IPv6 防火墙放行 10086。
 2. 查 fnOS 证书文件实际位置（部署前实测，写入 DEPLOY.md）。
-3. 建根目录（如 `/vol1/1000/docker/keydock`），`docker login` 阿里云。
+3. 建根目录（如 `/vol1/1000/docker/keydock`），并授权容器用户写入：`chown -R 10001:10001 <根目录>`（容器以 UID 10001 运行，目录不可写时服务启动失败并提示）；`docker login` 阿里云。
 4. 拷贝 `deploy/docker-compose.yml` 与 `.env`，`docker compose up -d`。
 5. 浏览器访问 `https://nas.example.com:10086` 初始化。
 
@@ -297,5 +295,7 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | 技术方案稿 | 2026-12-12 | 初稿 |
+| 技术方案稿 | 2026-12-12 | 6.2 定为服务端会话 cookie 方案（三浏览器实测通过） |
+| 技术方案稿 | 2026-12-12 | 阶段 0 验收：确定 Go 代理、SQLite 版本、根目录权限要求 |
 | 技术方案稿 | 2026-12-12 | 确认分工与模型、已删除 90 天清除 |
 | 技术方案稿 | 2026-12-12 | 新增 14.1 用户测试约定：用户测试时一律不手动输入密码 |
