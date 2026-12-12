@@ -176,8 +176,11 @@ type Service struct {
 	now  func() time.Time
 	log  Logger
 	loc  *time.Location
-	// startAt 为服务创建时刻：早于它的计划执行点视为停机期间错过，不补跑。
+	// startAt 为服务创建时刻：早于它的计划执行点视为停机期间错过。
 	startAt time.Time
+	// startupMu/startupPending 标记启动后的首次 Tick，用于补做最近一次错过的自动备份。
+	startupMu      sync.Mutex
+	startupPending bool
 
 	restoreMu      sync.Mutex // Restore 串行化
 	lastPreRestore string     // 最近一次恢复生成的 pre_restore 文件名
@@ -192,7 +195,10 @@ func New(st *store.Store, root string, now func() time.Time, log Logger) *Servic
 	if now == nil {
 		now = time.Now
 	}
-	s := &Service{st: st, root: root, now: now, log: log, loc: time.Local, startAt: now()}
+	s := &Service{
+		st: st, root: root, now: now, log: log, loc: time.Local,
+		startAt: now(), startupPending: true,
+	}
 	if loc := loadLocation(os.Getenv("TZ")); loc != nil {
 		s.loc = loc
 	}

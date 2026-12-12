@@ -83,6 +83,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.userJS(w, r)
 	case r.URL.Path == "/keydock.meta.js":
 		h.userMeta(w, r)
+	case r.URL.Path == "/test-assist.js":
+		h.testAssist(w, r)
 	case strings.HasPrefix(r.URL.Path, "/shared/"):
 		h.shared(w, r)
 	case strings.HasPrefix(r.URL.Path, "/test/"):
@@ -177,10 +179,34 @@ func (h *handler) static(w http.ResponseWriter, r *http.Request) {
 	h.files.ServeHTTP(w, r)
 }
 
+// testAssist 提供用户测试辅助脚本：KD_TEST_PAGES=1 时返回内容，否则返回空内容。
+// 正式模式下保持 200 + application/javascript + 长度 0，页面引用该地址不会报错。
+func (h *handler) testAssist(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	if !h.deps.TestPages || h.deps.Web == nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	data, err := fs.ReadFile(h.deps.Web, "test-assist.js")
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
 // sharedFiles 为允许通过 /shared/ 访问的前端模块白名单。
 var sharedFiles = map[string]bool{
 	"crypto.js": true,
 	"psl.js":    true,
+	"api.js":    true,
 }
 
 // shared 提供后台与油猴脚本共用的前端模块（Content-Type 固定为 JavaScript）。

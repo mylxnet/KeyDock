@@ -37,6 +37,10 @@ func (s *Service) StartScheduler(ctx context.Context) {
 
 // Tick 执行一次调度检查：到点则 Run(auto) + Prune；每天 03:30 执行清理任务。
 // 失败时写入 backup.last_error 并返回错误；成功后清空 last_error。
+//
+// 启动后的首次 Tick 会补做最近一次错过的自动备份（stage2d_interfaces.md 第 7 节）：
+// 若最近一个计划时刻早于启动时刻且 backup.last_at 早于它，立即执行一次 Run(auto)+Prune。
+// 只补最近一次，不追补更早的计划点；从未备份过（last_at=0）时按首次使用处理，不补做。
 func (s *Service) Tick(now time.Time) error {
 	cfg, err := LoadSettings(s.st)
 	if err != nil {
@@ -44,10 +48,16 @@ func (s *Service) Tick(now time.Time) error {
 	}
 
 	var firstErr error
+	startup := s.takeStartup()
 	due := dueAt(cfg.Freq, cfg.Weekday, cfg.Monthday, cfg.Time, now, s.Location())
+	catchUp := false
 	if !due.IsZero() && due.Before(s.startAt) {
-		// 早于服务启动时刻的执行点属于停机期间错过，不补跑。
-		due = time.Time{}
+		// 早于服务启动时刻的执行点属于停机期间错过；仅首次 Tick 且有过备份记录时补做一次。
+		if startup && cfg.LastAt > 0 {
+			catchUp = true
+		} else {
+			due = time.Time{}
+		}
 	}
 	if !due.IsZero() && cfg.LastAt < due.UnixMilli() {
 		if _, runErr := s.Run(KindAuto); runErr != nil {
@@ -66,7 +76,11 @@ func (s *Service) Tick(now time.Time) error {
 					s.errorf("清空 backup.last_error 失败: %v", clearErr)
 					firstErr = clearErr
 				}
-				s.infof("自动备份完成（清理 %d 份）", n)
+				if catchUp {
+					s.infof("补做错过的自动备份完成（清理 %d 份）", n)
+				} else {
+					s.infof("自动备份完成（清理 %d 份）", n)
+				}
 			}
 		}
 	}
@@ -78,6 +92,15 @@ func (s *Service) Tick(now time.Time) error {
 		}
 	}
 	return firstErr
+}
+
+// takeStartup 返回本次 Tick 是否为启动后的首次检查，并消费该标记。
+func (s *Service) takeStartup() bool {
+	s.startupMu.Lock()
+	defer s.startupMu.Unlock()
+	v := s.startupPending
+	s.startupPending = false
+	return v
 }
 
 // recordError 把最近一次自动备份错误写入 backup.last_error。

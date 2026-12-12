@@ -8,3 +8,7 @@ require('./t02_format.test.js');
 require('./t03_failures.test.js');
 require('./t04_recovery.test.js');
 require('./t05_psl.test.js');
+// 阶段 3
+require('./s3_api.test.js');
+require('./s3_vault.test.js');
+require('./s3_static.test.js');

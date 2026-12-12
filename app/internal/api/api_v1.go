@@ -408,8 +408,9 @@ func (h *handler) recoverPrelogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"rkSalt":  base64.StdEncoding.EncodeToString(v.RkSalt),
-		"kdfIter": v.KdfIter,
+		"rkSalt":      base64.StdEncoding.EncodeToString(v.RkSalt),
+		"kdfIter":     v.KdfIter,
+		"wrappedVKRk": v.WrappedVKRk,
 	})
 }
 

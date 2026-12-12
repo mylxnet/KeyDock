@@ -4,3 +4,4 @@
 // 这里显式 require 各测试文件，保证 `node --test test/` 能执行全部用例。
 require('./crypto.test.js');
 require('./psl.test.js');
+require('./api.test.js');

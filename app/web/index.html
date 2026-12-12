@@ -8,15 +8,34 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <main class="card">
-    <div class="logo" aria-hidden="true">
-      <img src="/icon.svg" alt="">
-    </div>
-    <h1>密钥坞 <small>KeyDock</small></h1>
-    <p class="sub">阶段 0 · 环境与最小验证</p>
-    <p class="version" id="version">读取版本中…</p>
-    <p class="hint">油猴脚本地址：<code>/keydock.user.js</code></p>
-  </main>
-  <script src="/app.js"></script>
+  <div id="admin">
+    <div class="top"><div class="topin">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--k-acc)"/><circle cx="12" cy="14" r="5" fill="none" stroke="var(--k-acc-fg)" stroke-width="3"/><path d="M16 16h9m-3 0v4m-3-4v3" stroke="var(--k-acc-fg)" stroke-width="3" stroke-linecap="round"/><path d="M6 26h20" stroke="var(--k-acc-fg)" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>
+        密钥坞 <small>KeyDock</small>
+      </div>
+      <nav class="nav hide" id="nav">
+        <button type="button" data-p="items" class="on">账号</button>
+        <button type="button" data-p="import">导入</button>
+        <button type="button" data-p="devices">设备</button>
+        <button type="button" data-p="settings">设置</button>
+      </nav>
+      <span class="sp"></span>
+      <span class="sync hide" id="syncst"><span class="dot" id="syncdot"></span><span id="synctx">已连接 · 刚刚同步</span></span>
+      <button class="btn sm hide" id="lockBtn" type="button">锁定</button>
+    </div></div>
+    <div class="main" id="main"></div>
+    <div class="foot"><span id="footHost"></span><span id="footVer">v… by Mr lin</span></div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <div id="modal"></div>
+
+  <script src="/shared/crypto.js"></script>
+  <script src="/shared/psl.js"></script>
+  <script src="/shared/api.js"></script>
+  <script src="/js/vault.js"></script>
+  <script src="/test-assist.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/app.js"></script>
 </body>
 </html>

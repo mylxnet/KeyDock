@@ -165,6 +165,88 @@ func TestTickMaintenanceAt0330(t *testing.T) {
 	}
 }
 
+// TestStartupCatchUpMissedBackup 覆盖 C3-0：停机跨过计划点后启动补做最近一次。
+func TestStartupCatchUpMissedBackup(t *testing.T) {
+	loc := mustLocation(t, "Asia/Shanghai")
+
+	// 跨过 1 个计划点：Dec 11 03:00 错过，启动于 Dec 12 02:00。
+	t.Run("跨过一个计划点补一次", func(t *testing.T) {
+		start := time.Date(2026, 12, 12, 2, 0, 0, 0, loc)
+		svc, st, clock, _ := newSchedulerEnv(t, start, loc)
+		setDaySettings(t, st)
+		if err := st.SetSetting(SettingLastAt, strconv.FormatInt(
+			time.Date(2026, 12, 10, 3, 0, 0, 0, loc).UnixMilli(), 10)); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Tick(start); err != nil {
+			t.Fatalf("启动首次 Tick 失败: %v", err)
+		}
+		if n := countKind(t, st, KindAuto); n != 1 {
+			t.Fatalf("启动补做后 auto = %d, want 1", n)
+		}
+		// 下一分钟不应重复补做。
+		clock.t = start.Add(time.Minute)
+		if err := svc.Tick(clock.t); err != nil {
+			t.Fatal(err)
+		}
+		if n := countKind(t, st, KindAuto); n != 1 {
+			t.Fatalf("重复 Tick 后 auto = %d, want 1", n)
+		}
+	})
+
+	// 跨过 3 个计划点：Dec 9/10/11，只补最近一次。
+	t.Run("跨过三个计划点只补一次", func(t *testing.T) {
+		start := time.Date(2026, 12, 12, 2, 0, 0, 0, loc)
+		svc, st, clock, _ := newSchedulerEnv(t, start, loc)
+		setDaySettings(t, st)
+		if err := st.SetSetting(SettingLastAt, strconv.FormatInt(
+			time.Date(2026, 12, 8, 3, 0, 0, 0, loc).UnixMilli(), 10)); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Tick(start); err != nil {
+			t.Fatalf("启动首次 Tick 失败: %v", err)
+		}
+		if n := countKind(t, st, KindAuto); n != 1 {
+			t.Fatalf("跨过三个计划点应只补 1 份，实际 %d", n)
+		}
+		clock.t = start.Add(time.Minute)
+		if err := svc.Tick(clock.t); err != nil {
+			t.Fatal(err)
+		}
+		if n := countKind(t, st, KindAuto); n != 1 {
+			t.Fatalf("后续 Tick 不应再补，实际 %d", n)
+		}
+	})
+
+	// 已备份过（last_at 不早于最近计划点）不补做。
+	t.Run("已备份过不补", func(t *testing.T) {
+		start := time.Date(2026, 12, 12, 2, 0, 0, 0, loc)
+		svc, st, _, _ := newSchedulerEnv(t, start, loc)
+		setDaySettings(t, st)
+		if err := st.SetSetting(SettingLastAt, strconv.FormatInt(
+			time.Date(2026, 12, 11, 3, 0, 0, 0, loc).UnixMilli(), 10)); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Tick(start); err != nil {
+			t.Fatalf("Tick 失败: %v", err)
+		}
+		if n := countKind(t, st, KindAuto); n != 0 {
+			t.Fatalf("已备份过不应补做，实际 auto = %d", n)
+		}
+	})
+}
+
+// setDaySettings 写入每天 03:00 的自动备份设置。
+func setDaySettings(t *testing.T, st *store.Store) {
+	t.Helper()
+	if err := st.SetSettings(map[string]string{
+		SettingFreq: "day", SettingTime: "03:00", SettingKeep: "3", SettingDir: "backup",
+		SettingWeekday: "1", SettingMonthday: "1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func countKind(t *testing.T, st *store.Store, kind Kind) int {
 	t.Helper()
 	list, err := st.ListBackups()
