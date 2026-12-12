@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"keydock/internal/auth"
@@ -28,6 +29,7 @@ type Deps struct {
 	TestFS    fs.FS                  // 测试页文件系统（仅 TestPages 为真时使用）
 	Auth      *auth.Service          // 认证服务；nil 时按 Store+Now 自动创建
 	Logger    *logx.Logger           // 可选：API 访问日志（不含请求体与敏感头）
+	Root      string                 // KD_ROOT，用于 rekey 的 pre_change 备份目录
 }
 
 // New 构造 HTTP 处理器。
@@ -48,6 +50,10 @@ func New(d Deps) http.Handler {
 type handler struct {
 	deps  Deps
 	files http.Handler
+
+	// rekey 状态保存在内存：同一时刻只允许一个未过期的 rekeyId。
+	rekeyMu sync.Mutex
+	rekey   *rekeyState
 }
 
 // ServeHTTP 统一设置安全头后分发路由。

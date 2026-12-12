@@ -354,5 +354,24 @@ func (s *Service) Recover(v *store.Vault, d store.Device, ip string) (token stri
 	return token, expiresAt, nil
 }
 
+// Rekey 在单事务内替换 vault、全部密文、吊销旧令牌并签发新令牌（用于 /rekey/commit）。
+func (s *Service) Rekey(v *store.Vault, ch store.RekeyChanges, deviceID string) (token string, expiresAt int64, err error) {
+	now := s.cfg.Now().UnixMilli()
+	token, hash, expiresAt, err := s.newToken()
+	if err != nil {
+		return "", 0, err
+	}
+	err = s.st.RekeyCommit(v, ch, store.Session{
+		TokenHash: hash,
+		DeviceID:  deviceID,
+		CreatedAt: now,
+		ExpiresAt: expiresAt,
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	return token, expiresAt, nil
+}
+
 // Snapshot 返回当前配置（测试用）。
 func (s *Service) Snapshot() Config { return s.cfg }

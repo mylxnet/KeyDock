@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 阶段 2b 构建脚本：先跑测试，再构建本机二进制与 Docker 镜像。
+# 阶段 2c 构建脚本：先跑测试，再构建本机二进制与 Docker 镜像。
 set -eo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${KEYDOCK_OUT:-$HOME/build/keydock/out}
-IMAGE=${KEYDOCK_IMAGE:-keydock:dev-stage2b}
+IMAGE=${KEYDOCK_IMAGE:-keydock:dev-stage2c}
 
 export GOPATH=${GOPATH:-$HOME/build/keydock/gopath}
 export GOCACHE=${GOCACHE:-$HOME/build/keydock/gocache}

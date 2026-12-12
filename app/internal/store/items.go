@@ -72,6 +72,22 @@ func (s *Store) GetItem(id string) (*Item, error) {
 // 再 upsert item，并裁剪该条目的历史到最近 HistoryKeep 条。
 // item.ServerAt 由本函数分配（调用方传入值被忽略），返回写入后的 server_at。
 func (s *Store) PutItemWithHistory(item Item, old *Item, reason string) (int64, error) {
+	var serverAt int64
+	err := s.Update(func(tx *Tx) error {
+		var err error
+		serverAt, err = tx.PutItemWithHistory(item, old, reason)
+		return err
+	})
+	return serverAt, err
+}
+
+// PutItemWithHistory 在事务内写入条目（与 Store.PutItemWithHistory 语义一致）。
+func (t *Tx) PutItemWithHistory(item Item, old *Item, reason string) (int64, error) {
+	return putItemWithHistoryTx(t.st, t.tx, item, old, reason)
+}
+
+// putItemWithHistoryTx 在给定事务内写入条目并裁剪历史。
+func putItemWithHistoryTx(s *Store, tx *sql.Tx, item Item, old *Item, reason string) (int64, error) {
 	if err := validateID("item id", item.ID); err != nil {
 		return 0, err
 	}
@@ -83,12 +99,6 @@ func (s *Store) PutItemWithHistory(item Item, old *Item, reason string) (int64, 
 	if err := validateHistoryReason(reason); err != nil {
 		return 0, err
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, fmt.Errorf("store: 开始条目事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	serverAt, err := s.nextServerAt(tx)
 	if err != nil {
@@ -133,10 +143,6 @@ func (s *Store) PutItemWithHistory(item Item, old *Item, reason string) (int64, 
 
 	if err := trimHistory(tx, item.ID); err != nil {
 		return 0, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("store: 提交条目事务失败: %w", err)
 	}
 	return serverAt, nil
 }

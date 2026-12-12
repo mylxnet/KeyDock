@@ -137,6 +137,7 @@ func run() error {
 		TestFS:    testFS,
 		Auth:      auth.New(st, auth.Config{Now: time.Now}),
 		Logger:    logger,
+		Root:      cfg.Root,
 	})
 
 	srv := &http.Server{

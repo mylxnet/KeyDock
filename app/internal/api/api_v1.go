@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"mime"
 	"net"
@@ -89,6 +90,14 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 		h.devices(w, r)
 	case "/unlocks/offline":
 		h.unlocksOffline(w, r)
+	case "/sync":
+		h.syncPull(w, r)
+	case "/sync/push":
+		h.syncPush(w, r)
+	case "/rekey/begin":
+		h.rekeyBegin(w, r)
+	case "/rekey/commit":
+		h.rekeyCommit(w, r)
 	default:
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
 		switch {
@@ -98,6 +107,10 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 			h.deviceUnlocks(w, r, parts[1])
 		case len(parts) == 2 && parts[0] == "unlocks":
 			h.unlockItem(w, r, parts[1])
+		case len(parts) == 3 && parts[0] == "items" && parts[2] == "history":
+			h.itemHistory(w, r, parts[1])
+		case len(parts) == 3 && parts[0] == "items" && parts[2] == "restore":
+			h.itemRestore(w, r, parts[1])
 		default:
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 		}
@@ -806,10 +819,19 @@ func (h *handler) writeLocked(w http.ResponseWriter, err error) {
 	})
 }
 
-// decodeJSON 限制请求体大小并解析 JSON；失败时已写响应。
+// decodeJSON 限制请求体为 1 MB 并解析 JSON；失败时已写响应。
 func (h *handler) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if r.ContentLength > maxBody {
-		writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "请求体超过 1 MB")
+	return h.decodeJSONLimit(w, r, dst, maxBody)
+}
+
+// decodeJSONLimit 限制请求体为 limit 字节并解析 JSON；失败时已写响应。
+func (h *handler) decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	sizeText := fmt.Sprintf("%d MB", limit/(1<<20))
+	if limit < 1<<20 {
+		sizeText = fmt.Sprintf("%d KB", limit/(1<<10))
+	}
+	if r.ContentLength > limit {
+		writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "请求体超过 "+sizeText)
 		return false
 	}
 	if ct := r.Header.Get("Content-Type"); ct != "" {
@@ -819,12 +841,12 @@ func (h *handler) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bo
 			return false
 		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "请求体超过 1 MB")
+			writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "请求体超过 "+sizeText)
 			return false
 		}
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "请求体不是合法 JSON 或缺少必填字段")
