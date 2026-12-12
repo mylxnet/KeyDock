@@ -97,11 +97,23 @@ func run() error {
 	}
 	defer func() { _ = st.Close() }()
 
+	// 启动清理：过期令牌与删除满 90 天的条目（含历史）。
+	if n, err := st.PurgeExpiredSessions(); err != nil {
+		logger.Warnf("清理过期令牌失败: %v", err)
+	} else {
+		logger.Infof("启动清理：过期令牌 %d 条", n)
+	}
+	if n, err := st.PurgeDeleted(store.DeletedKeepDays); err != nil {
+		logger.Warnf("清理已删除条目失败: %v", err)
+	} else {
+		logger.Infof("启动清理：删除满 %d 天的条目 %d 条", store.DeletedKeepDays, n)
+	}
+
 	userJS := userscript.Render(userscript.Raw(), cfg.PublicURL, version)
 	logger.Infof("油猴脚本已打包: %d 字节", len(userJS))
 
 	// 测试页默认关闭，仅开发/验收时通过 KD_TEST_PAGES=1 打开。
-	testPages := os.Getenv("KD_TEST_PAGES") == "1"
+	testPages := cfg.TestPages
 	var testFS fs.FS
 	if testPages {
 		testFS = locateTestPages()

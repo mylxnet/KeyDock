@@ -1,3 +1,4 @@
+// 由 scripts/gen_userscript.sh 生成，勿手改；源文件 userscript/probe.user.js
 // ==UserScript==
 // @name         密钥坞探针
 // @namespace    keydock
@@ -15,7 +16,6 @@
 // @updateURL    __KD_PUBLIC_URL__/keydock.meta.js
 // @run-at       document-idle
 // ==/UserScript==
-// 由 gen_userscript.sh 生成，勿手改
 
 (function () {
   'use strict';

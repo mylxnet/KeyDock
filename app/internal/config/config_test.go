@@ -31,6 +31,15 @@ func TestLoadDefaults(t *testing.T) {
 	if c.CertCheck != 6*time.Hour {
 		t.Fatalf("默认 CertCheck 不符: %v", c.CertCheck)
 	}
+	if c.TestPages {
+		t.Fatal("默认 TestPages 应为 false")
+	}
+	if c.TokenTTL != 168*time.Hour {
+		t.Fatalf("默认 TokenTTL 不符: %v", c.TokenTTL)
+	}
+	if c.TZ != "Asia/Shanghai" {
+		t.Fatalf("默认 TZ 不符: %q", c.TZ)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -42,6 +51,9 @@ func TestLoadOverrides(t *testing.T) {
 		"KD_PUBLIC_URL": "https://example.com:8443",
 		"KD_LOG_LEVEL":  "debug",
 		"KD_CERT_CHECK": "2s",
+		"KD_TEST_PAGES": "1",
+		"KD_TOKEN_TTL":  "2h",
+		"TZ":            "UTC",
 	})
 	c, err := Load(env)
 	if err != nil {
@@ -61,6 +73,66 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if c.CertCheck != 2*time.Second {
 		t.Fatalf("CertCheck 覆盖不符: %v", c.CertCheck)
+	}
+	if !c.TestPages {
+		t.Fatal("TestPages 覆盖未生效")
+	}
+	if c.TokenTTL != 2*time.Hour {
+		t.Fatalf("TokenTTL 覆盖不符: %v", c.TokenTTL)
+	}
+	if c.TZ != "UTC" {
+		t.Fatalf("TZ 覆盖不符: %q", c.TZ)
+	}
+}
+
+func TestLoadTestPages(t *testing.T) {
+	cases := map[string]bool{"": false, "0": false, "1": true}
+	for v, want := range cases {
+		c, err := Load(envMap(map[string]string{"KD_TEST_PAGES": v}))
+		if err != nil {
+			t.Fatalf("KD_TEST_PAGES=%q 不应报错: %v", v, err)
+		}
+		if c.TestPages != want {
+			t.Fatalf("KD_TEST_PAGES=%q 得到 %v, want %v", v, c.TestPages, want)
+		}
+	}
+	for _, v := range []string{"2", "true", "yes", " 1"} {
+		_, err := Load(envMap(map[string]string{"KD_TEST_PAGES": v}))
+		if err == nil {
+			t.Fatalf("非法 KD_TEST_PAGES=%q 应报错", v)
+		}
+		if !strings.Contains(err.Error(), "KD_TEST_PAGES") {
+			t.Fatalf("错误信息应含 KD_TEST_PAGES: %v", err)
+		}
+	}
+}
+
+func TestLoadTokenTTL(t *testing.T) {
+	for _, v := range []string{"1m", "168h", "90s"} {
+		c, err := Load(envMap(map[string]string{"KD_TOKEN_TTL": v}))
+		if err != nil {
+			t.Fatalf("KD_TOKEN_TTL=%q 不应报错: %v", v, err)
+		}
+		if c.TokenTTL <= 0 {
+			t.Fatalf("KD_TOKEN_TTL=%q 结果非法: %v", v, c.TokenTTL)
+		}
+	}
+	for _, v := range []string{"59s", "0s", "-5m", "abc"} {
+		_, err := Load(envMap(map[string]string{"KD_TOKEN_TTL": v}))
+		if err == nil {
+			t.Fatalf("非法 KD_TOKEN_TTL=%q 应报错", v)
+		}
+		if !strings.Contains(err.Error(), "KD_TOKEN_TTL") {
+			t.Fatalf("错误信息应含 KD_TOKEN_TTL: %v", err)
+		}
+	}
+}
+
+func TestLoadTZ(t *testing.T) {
+	if _, err := Load(envMap(map[string]string{"TZ": "No/Such_Zone"})); err == nil {
+		t.Fatal("非法 TZ 应报错")
+	} else if !strings.Contains(err.Error(), "TZ") {
+		t.Fatalf("错误信息应含 TZ: %v", err)
 	}
 }
 

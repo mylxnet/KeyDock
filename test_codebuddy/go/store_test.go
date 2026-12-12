@@ -12,7 +12,8 @@ import (
 	"keydock/internal/store"
 )
 
-// S0-T02 新建文件与目录：不存在的多级目录应被创建，库文件落地，SchemaVersion=1。
+// S0-T02 新建文件与目录：不存在的多级目录应被创建，库文件落地。
+// 阶段 2a 起新库自动迁移到 schema 2，版本断言随之更新（S2a-T01 已专项覆盖）。
 func TestStoreOpenCreatesFileAndDirs(t *testing.T) {
 	dir := testTempDir(t)
 	path := filepath.Join(dir, "nested", "deeper", "keydock.db")
@@ -36,8 +37,8 @@ func TestStoreOpenCreatesFileAndDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion 失败: %v", err)
 	}
-	if ver != 1 {
-		t.Errorf("SchemaVersion = %d，期望 1", ver)
+	if ver != 2 {
+		t.Errorf("SchemaVersion = %d，期望 2", ver)
 	}
 }
 
@@ -56,9 +57,9 @@ func TestStoreOpenIdempotent(t *testing.T) {
 			_ = s.Close()
 			t.Fatalf("第 %d 次 SchemaVersion 失败: %v", i+1, err)
 		}
-		if ver != 1 {
+		if ver != 2 {
 			_ = s.Close()
-			t.Fatalf("第 %d 次 SchemaVersion = %d，期望 1", i+1, ver)
+			t.Fatalf("第 %d 次 SchemaVersion = %d，期望 2", i+1, ver)
 		}
 		if err := s.Ping(); err != nil {
 			_ = s.Close()

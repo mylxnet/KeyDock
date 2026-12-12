@@ -1,4 +1,4 @@
-// Package store 封装 SQLite 存储：打开/迁移/完整性检查。
+// Package store 封装 SQLite 存储：打开/迁移/完整性检查，以及各业务表的读写。
 package store
 
 import (
@@ -13,11 +13,17 @@ import (
 	_ "modernc.org/sqlite" // 纯 Go SQLite 驱动
 )
 
-// ErrCorrupt 表示数据库文件损坏。
-var ErrCorrupt = errors.New("store: database corrupt")
-
-// ErrNotWritable 表示数据目录不可写。
-var ErrNotWritable = errors.New("store: directory not writable")
+// 存储层通用错误，均可用 errors.Is 判断。
+var (
+	// ErrCorrupt 表示数据库文件损坏。
+	ErrCorrupt = errors.New("store: database corrupt")
+	// ErrNotWritable 表示数据目录不可写。
+	ErrNotWritable = errors.New("store: directory not writable")
+	// ErrNotFound 表示目标记录不存在（或会话已过期）。
+	ErrNotFound = errors.New("store: not found")
+	// ErrInvalid 表示参数非法。
+	ErrInvalid = errors.New("store: invalid argument")
+)
 
 // writableProbeName 为可写性探测文件名。
 const writableProbeName = ".kd_write_test"
@@ -46,12 +52,18 @@ func CheckWritable(dir string) error {
 }
 
 // schemaVersion 为当前阶段使用的 schema 版本。
-const schemaVersion = 1
+const schemaVersion = 2
+
+// Options 为 OpenWith 的可注入项。
+type Options struct {
+	Now func() time.Time // 可注入时钟，默认 time.Now
+}
 
 // Store 为数据库句柄封装。
 type Store struct {
 	db   *sql.DB
 	path string
+	now  func() time.Time
 }
 
 // migrationV1 返回阶段 0 的建表语句（PROJECT.md 第 4 节的 vault 与 settings）。
@@ -76,11 +88,87 @@ var migrationV1 = []string{
 	)`,
 }
 
-// Open 打开（不存在则创建）SQLite 文件，目录不存在时创建；
-// 启用 WAL 与 foreign_keys；执行迁移；执行 PRAGMA integrity_check，失败返回 ErrCorrupt。
+// migrationV2 为阶段 2a 新增的 8 张表与 4 个索引（PROJECT.md 第 4 节）。
+var migrationV2 = []string{
+	`CREATE TABLE IF NOT EXISTS items(
+		id TEXT PRIMARY KEY,
+		cipher TEXT,
+		rev INT,
+		updated_at INT,
+		server_at INT,
+		deleted INT DEFAULT 0,
+		deleted_at INT
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_items_server_at ON items(server_at)`,
+	`CREATE TABLE IF NOT EXISTS item_history(
+		id INTEGER PRIMARY KEY,
+		item_id TEXT,
+		cipher TEXT,
+		rev INT,
+		updated_at INT,
+		replaced_at INT,
+		reason TEXT
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_history_item ON item_history(item_id, replaced_at)`,
+	`CREATE TABLE IF NOT EXISTS groups(
+		id TEXT PRIMARY KEY,
+		cipher TEXT,
+		sort INT,
+		updated_at INT,
+		server_at INT,
+		deleted INT DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS never_save(
+		id TEXT PRIMARY KEY,
+		cipher TEXT,
+		server_at INT,
+		deleted INT DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS devices(
+		id TEXT PRIMARY KEY,
+		name TEXT,
+		kind TEXT,
+		first_at INT,
+		last_at INT,
+		last_ip TEXT
+	)`,
+	`CREATE TABLE IF NOT EXISTS sessions(
+		token_hash BLOB PRIMARY KEY,
+		device_id TEXT,
+		created_at INT,
+		expires_at INT
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_sessions_device ON sessions(device_id)`,
+	`CREATE TABLE IF NOT EXISTS unlock_log(
+		id INTEGER PRIMARY KEY,
+		device_id TEXT,
+		at INT,
+		ip TEXT,
+		result TEXT
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_unlock_device ON unlock_log(device_id, at)`,
+	`CREATE TABLE IF NOT EXISTS backups(
+		file TEXT PRIMARY KEY,
+		kind TEXT,
+		size INT,
+		created_at INT
+	)`,
+}
+
+// Open 打开（不存在则创建）SQLite 文件，等价于 OpenWith(path, Options{})。
 func Open(path string) (*Store, error) {
+	return OpenWith(path, Options{})
+}
+
+// OpenWith 打开（不存在则创建）SQLite 文件，目录不存在时创建；
+// 启用 WAL 与 foreign_keys；执行迁移；执行 PRAGMA integrity_check，失败返回 ErrCorrupt。
+func OpenWith(path string, opt Options) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("store: 数据库路径不能为空")
+	}
+	now := opt.Now
+	if now == nil {
+		now = time.Now
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("store: 创建数据库目录失败: %w", err)
@@ -120,16 +208,17 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store: 设置 busy_timeout 失败: %w", err)
 	}
 
-	if err := migrate(db); err != nil {
+	if err := migrate(db, now); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 
-	return &Store{db: db, path: path}, nil
+	return &Store{db: db, path: path, now: now}, nil
 }
 
 // migrate 在一个事务内执行到当前 schema 版本的迁移，可重复执行。
-func migrate(db *sql.DB) error {
+// 任一语句失败都会回滚，数据库保持迁移前的版本。
+func migrate(db *sql.DB, now func() time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("store: 开始迁移事务失败: %w", err)
@@ -148,14 +237,39 @@ func migrate(db *sql.DB) error {
 		return fmt.Errorf("store: 读取 schema 版本失败: %w", err)
 	}
 
+	// 兼容早期只含 version 列的 schema_migrations 文件（本项目阶段 1 含 applied_at）。
+	hasAppliedAt, err := migrationHasColumn(tx, "schema_migrations", "applied_at")
+	if err != nil {
+		return err
+	}
+	record := func(version int) error {
+		if hasAppliedAt {
+			_, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, version, now().UnixMilli())
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO schema_migrations(version) VALUES(?)`, version)
+		return err
+	}
+
 	if current < 1 {
 		for _, ddl := range migrationV1 {
 			if _, err := tx.Exec(ddl); err != nil {
 				return fmt.Errorf("store: 执行 v1 迁移失败: %w", err)
 			}
 		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, time.Now().UnixMilli()); err != nil {
+		if err := record(1); err != nil {
 			return fmt.Errorf("store: 记录 v1 迁移失败: %w", err)
+		}
+	}
+
+	if current < 2 {
+		for _, ddl := range migrationV2 {
+			if _, err := tx.Exec(ddl); err != nil {
+				return fmt.Errorf("store: 执行 v2 迁移失败: %w", err)
+			}
+		}
+		if err := record(2); err != nil {
+			return fmt.Errorf("store: 记录 v2 迁移失败: %w", err)
 		}
 	}
 
@@ -163,6 +277,31 @@ func migrate(db *sql.DB) error {
 		return fmt.Errorf("store: 提交迁移事务失败: %w", err)
 	}
 	return nil
+}
+
+// migrationHasColumn 判断指定表是否包含某列（在迁移事务内使用）。
+func migrationHasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return false, fmt.Errorf("store: 读取 %s 表结构失败: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return false, fmt.Errorf("store: 扫描 %s 表结构失败: %w", table, err)
+		}
+		if strings.EqualFold(name, column) {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("store: 遍历 %s 表结构失败: %w", table, err)
+	}
+	return false, nil
 }
 
 // Close 关闭数据库。
@@ -173,7 +312,7 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// SchemaVersion 返回当前 schema 版本，阶段 0 为 1。
+// SchemaVersion 返回当前 schema 版本，阶段 2a 为 2。
 func (s *Store) SchemaVersion() (int, error) {
 	var v int
 	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v); err != nil {

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 阶段 0 构建脚本：先跑测试，再构建本机二进制与 Docker 镜像。
+# 阶段 2a 构建脚本：先跑测试，再构建本机二进制与 Docker 镜像。
 set -eo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${KEYDOCK_OUT:-$HOME/build/keydock/out}
+IMAGE=${KEYDOCK_IMAGE:-keydock:dev-stage2a}
 
 export GOPATH=${GOPATH:-$HOME/build/keydock/gopath}
 export GOCACHE=${GOCACHE:-$HOME/build/keydock/gocache}
@@ -25,7 +26,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -o "$OUT/keydock" ./cmd/keydock
 
 cd "$ROOT"
-echo "==> docker build --platform linux/amd64 -t keydock:dev-stage0 ."
-docker build --platform linux/amd64 --build-arg GOPROXY="$GOPROXY" -t keydock:dev-stage0 .
+echo "==> docker build --platform linux/amd64 -t $IMAGE ."
+docker build --platform linux/amd64 --build-arg GOPROXY="$GOPROXY" -t "$IMAGE" .
 
-echo "==> 完成：$OUT/keydock，镜像 keydock:dev-stage0"
+echo "==> 完成：$OUT/keydock，镜像 $IMAGE"

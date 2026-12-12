@@ -17,6 +17,9 @@ type Config struct {
 	PublicURL string        // KD_PUBLIC_URL，默认 "https://nas.example.com:10086"
 	LogLevel  string        // KD_LOG_LEVEL，只允许 DEBUG/INFO/WARN/ERROR（统一大写）
 	CertCheck time.Duration // KD_CERT_CHECK，默认 6h
+	TestPages bool          // KD_TEST_PAGES，默认 false，只接受 ""/0/1
+	TokenTTL  time.Duration // KD_TOKEN_TTL，默认 168h，须 ≥ 1m
+	TZ        string        // TZ，默认 "Asia/Shanghai"
 }
 
 // 默认值集中定义，便于测试与文档对齐。
@@ -28,6 +31,8 @@ const (
 	defaultPublicURL = "https://nas.example.com:10086"
 	defaultLogLevel  = "INFO"
 	defaultCertCheck = 6 * time.Hour
+	defaultTokenTTL  = 168 * time.Hour
+	defaultTZ        = "Asia/Shanghai"
 )
 
 // 允许的日志级别。
@@ -49,6 +54,9 @@ func Load(getenv func(string) string) (Config, error) {
 		PublicURL: defaultPublicURL,
 		LogLevel:  defaultLogLevel,
 		CertCheck: defaultCertCheck,
+		TestPages: false,
+		TokenTTL:  defaultTokenTTL,
+		TZ:        defaultTZ,
 	}
 
 	if v := getenv("KD_ROOT"); v != "" {
@@ -82,6 +90,30 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("KD_CERT_CHECK 非法: %q（必须大于 0）", v)
 		}
 		c.CertCheck = d
+	}
+	switch v := getenv("KD_TEST_PAGES"); v {
+	case "", "0":
+		c.TestPages = false
+	case "1":
+		c.TestPages = true
+	default:
+		return Config{}, fmt.Errorf("KD_TEST_PAGES 非法: %q（只允许空、0 或 1）", v)
+	}
+	if v := getenv("KD_TOKEN_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("KD_TOKEN_TTL 非法: %q: %v", v, err)
+		}
+		if d < time.Minute {
+			return Config{}, fmt.Errorf("KD_TOKEN_TTL 非法: %q（必须不小于 1m）", v)
+		}
+		c.TokenTTL = d
+	}
+	if v := getenv("TZ"); v != "" {
+		if _, err := time.LoadLocation(v); err != nil {
+			return Config{}, fmt.Errorf("TZ 非法: %q: %v", v, err)
+		}
+		c.TZ = v
 	}
 	return c, nil
 }

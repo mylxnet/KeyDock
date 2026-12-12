@@ -430,10 +430,15 @@ func TestStage1UserJSWithoutUserscriptDir(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); ct != "application/javascript; charset=utf-8" {
 		t.Errorf("user.js Content-Type = %q，期望 application/javascript; charset=utf-8", ct)
 	}
-	if !strings.HasPrefix(string(body), "// ==UserScript==") {
-		t.Errorf("user.js 正文应以元数据块开头，实际前 40 字节: %q", string(body[:min(40, len(body))]))
+	// 阶段 2a 起入库副本首行为生成注释，正文从第二行开始。
+	bodyText := string(body)
+	if strings.HasPrefix(bodyText, s2aGeneratedComment) {
+		bodyText = bodyText[strings.IndexByte(bodyText, '\n')+1:]
 	}
-	if !strings.Contains(string(body), "密钥坞") {
+	if !strings.HasPrefix(bodyText, "// ==UserScript==") {
+		t.Errorf("user.js 正文应以元数据块开头，实际前 40 字节: %q", bodyText[:min(40, len(bodyText))])
+	}
+	if !strings.Contains(bodyText, "密钥坞") {
 		t.Errorf("user.js 正文未包含「密钥坞」，疑似未打包脚本")
 	}
 
@@ -491,16 +496,14 @@ func TestStage1EmbeddedScriptMatchesSource(t *testing.T) {
 		t.Fatalf("读取入库副本 %s 失败: %v", embedPath, err)
 	}
 
-	// 允许副本在元数据块之后带一行「由 gen_userscript.sh 生成，勿手改」标记
-	var kept []string
-	for _, line := range strings.Split(string(emb), "\n") {
-		if strings.Contains(line, "由 gen_userscript.sh 生成") {
-			continue
+	// 阶段 2a 起副本首行固定为生成注释，其余内容须与源脚本逐字节一致。
+	got := emb
+	if bytes.HasPrefix(got, []byte(s2aGeneratedComment)) {
+		if i := bytes.IndexByte(got, '\n'); i >= 0 {
+			got = got[i+1:]
 		}
-		kept = append(kept, line)
 	}
-	got := strings.Join(kept, "\n")
-	if got != string(src) {
-		t.Errorf("入库副本去掉生成标记后与源脚本不一致（源 %d 字节，副本 %d 字节）", len(src), len(emb))
+	if !bytes.Equal(got, src) {
+		t.Errorf("入库副本去掉生成注释后与源脚本不一致（源 %d 字节，副本 %d 字节，去注释后 %d 字节）", len(src), len(emb), len(got))
 	}
 }
