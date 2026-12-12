@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>密钥坞 KeyDock · demo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Ccircle cx='12' cy='14' r='5' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M16 16l9 0m-3 0v4m-3-4v3' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M6 26h20' stroke='white' stroke-width='2' stroke-linecap='round' opacity='.6'/%3E%3C/svg%3E">
+<style>
+:root{
+  --k-bg:#f3f5f6;--k-panel:#ffffff;--k-sub:#f7f9f9;--k-fg:#14201f;--k-mut:#5c6b6a;--k-faint:#8a9897;
+  --k-line:#dde3e3;--k-line2:#eaeeee;--k-acc:#0f766e;--k-acc-fg:#ffffff;--k-acc-bg:#e3f2f0;
+  --k-danger:#b42318;--k-danger-bg:#fdecea;--k-warn:#a15c07;--k-warn-bg:#fdf3e1;--k-ok:#16794c;
+  --k-shadow:0 8px 28px rgba(15,30,30,.16);
+  --k-font:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --k-mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --k-bg:#0f1514;--k-panel:#161e1d;--k-sub:#1b2423;--k-fg:#e4ecea;--k-mut:#9aaaa8;--k-faint:#6d7d7b;
+  --k-line:#2a3634;--k-line2:#222c2b;--k-acc:#2bb3a5;--k-acc-fg:#06201d;--k-acc-bg:#16332f;
+  --k-danger:#ff7b6e;--k-danger-bg:#3a1c19;--k-warn:#f0b35a;--k-warn-bg:#3a2b12;--k-ok:#4ccf8f;
+  --k-shadow:0 10px 30px rgba(0,0,0,.5);
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--k-bg);color:var(--k-fg);font:14px/1.5 var(--k-font)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{border:1px solid var(--k-line);background:var(--k-panel);padding:6px 14px;border-radius:6px;white-space:nowrap}
+.btn:hover{border-color:var(--k-acc)}
+.btn.pri{background:var(--k-acc);color:var(--k-acc-fg);border-color:var(--k-acc)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.dan{color:var(--k-danger)}
+.btn.dan.solid{background:var(--k-danger);color:#fff;border-color:var(--k-danger)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn.sm{padding:3px 9px;font-size:13px}
+.lnk{background:none;border:0;color:var(--k-acc);padding:0}
+.lnk:hover{text-decoration:underline}
+input[type=text],input[type=password],input[type=number],input[type=time],select{
+  border:1px solid var(--k-line);background:var(--k-panel);border-radius:6px;padding:6px 10px;outline:none;min-width:0}
+input:focus,select:focus{border-color:var(--k-acc);box-shadow:0 0 0 3px var(--k-acc-bg)}
+.mono{font-family:var(--k-mono)}
+.mut{color:var(--k-mut)}
+.hide{display:none!important}
+
+/* 顶层 demo 切换 */
+.demobar{display:flex;gap:4px;align-items:center;padding:6px 12px;background:#0b1211;color:#cfdedb;font-size:12px}
+.demobar b{margin-right:10px;color:#7fd6cc;font-weight:600}
+.demobar button{background:none;border:0;color:#cfdedb;padding:3px 10px;border-radius:4px}
+.demobar button.on{background:#24403c;color:#fff}
+
+/* 后台外壳 */
+#admin{height:calc(100% - 30px);display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:18px;padding:0 20px;height:52px;background:var(--k-panel);border-bottom:1px solid var(--k-line)}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.logo svg{width:24px;height:24px}
+.logo small{font-weight:400;color:var(--k-faint)}
+.nav{display:flex;gap:2px;height:100%}
+.nav button{background:none;border:0;padding:0 14px;height:100%;border-bottom:2px solid transparent;color:var(--k-mut)}
+.nav button.on{color:var(--k-fg);border-bottom-color:var(--k-acc);font-weight:600}
+.nav button:disabled{opacity:.4;cursor:not-allowed}
+.top .sp{flex:1}
+.sync{font-size:12px;color:var(--k-mut);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--k-ok)}
+.main{flex:1;min-height:0;display:flex}
+.foot{padding:6px 20px;font-size:12px;color:var(--k-faint);border-top:1px solid var(--k-line2);background:var(--k-panel);display:flex;justify-content:space-between}
+
+/* 居中卡片（初始化/解锁） */
+.center{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+.gate{width:400px;max-width:100%;background:var(--k-panel);border:1px solid var(--k-line);border-radius:10px;padding:28px}
+.gate h2{margin:0 0 4px;font-size:20px}
+.gate p.mut{margin:0 0 20px}
+.fld{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.fld label{font-size:13px;color:var(--k-mut)}
+.fld .err{font-size:12px;color:var(--k-danger);min-height:18px}
+.meter{height:4px;background:var(--k-line2);border-radius:2px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--k-danger);transition:width .2s}
+.rk{font:600 17px/1.7 var(--k-mono);letter-spacing:.5px;background:var(--k-sub);border:1px dashed var(--k-line);border-radius:8px;padding:14px;text-align:center;margin:6px 0 14px;word-spacing:6px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:10px 0 18px}
+.row{display:flex;gap:8px;align-items:center}
+.row.end{justify-content:flex-end}
+.wide{width:100%}
+
+/* 账号页 */
+.iwrap{display:flex;width:100%;max-width:980px;margin:0 auto;min-height:0;border-left:1px solid var(--k-line)}
+.top{padding:0!important}
+.topin{display:flex;align-items:center;gap:18px;width:100%;max-width:980px;height:100%;margin:0 auto;position:relative}
+.nav{position:absolute;left:50%;transform:translateX(-50%)}
+.side{width:200px;flex:none;border-right:1px solid var(--k-line);background:var(--k-panel);padding:14px 10px;overflow:auto}
+.side h4{margin:4px 8px 8px;font-size:12px;color:var(--k-faint);font-weight:500}
+.grp{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;padding:7px 10px;border-radius:6px;text-align:left}
+.grp:hover{background:var(--k-sub)}
+.grp.on{background:var(--k-acc-bg);color:var(--k-acc);font-weight:600}
+.grp span:last-child{font-size:12px;color:var(--k-faint)}
+.grp .ops{display:none;gap:4px}
+.grp:hover .ops{display:flex}
+.content{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 20px;gap:12px}
+.toolbar{display:flex;gap:10px;align-items:center}
+.toolbar input{flex:1;max-width:420px}
+.tblwrap{flex:1;min-height:0;overflow:auto;background:var(--k-panel);border:1px solid var(--k-line);border-radius:8px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{position:sticky;top:0;background:var(--k-sub);text-align:left;font-weight:500;font-size:12px;color:var(--k-mut);padding:8px 12px;border-bottom:1px solid var(--k-line);z-index:1}
+td{padding:8px 12px;border-bottom:1px solid var(--k-line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tbody tr:hover td{background:var(--k-sub)}
+td.ops{text-align:right}
+td.ops .btn{margin-left:4px}
+.site{display:flex;align-items:center;gap:8px;min-width:0}
+.fav{width:22px;height:22px;flex:none;border-radius:5px;background:var(--k-acc-bg);color:var(--k-acc);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.site div{min-width:0}
+.site b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.site small{display:block;color:var(--k-faint);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--k-sub);border:1px solid var(--k-line2);color:var(--k-mut)}
+.empty{padding:48px;text-align:center;color:var(--k-faint)}
+.count{font-size:12px;color:var(--k-faint)}
+
+/* 页面通用 */
+.page{flex:1;min-width:0;overflow:auto;padding:20px 24px}
+.page h2{margin:0 0 14px;font-size:18px}
+.page > *{max-width:980px;margin-left:auto!important;margin-right:auto!important}
+.sec{background:var(--k-panel);border:1px solid var(--k-line);border-radius:8px;padding:18px 20px;margin-bottom:16px;max-width:980px}
+.sec h3{margin:0 0 14px;font-size:15px}
+.grid2{display:grid;grid-template-columns:120px 1fr;gap:12px 14px;align-items:center}
+.grid2 > label{color:var(--k-mut);font-size:13px}
+.note{font-size:12px;color:var(--k-faint)}
+.warnbox{background:var(--k-warn-bg);color:var(--k-warn);border-radius:6px;padding:8px 12px;font-size:13px}
+.errbox{background:var(--k-danger-bg);color:var(--k-danger);border-radius:6px;padding:8px 12px;font-size:13px}
+.okbox{background:var(--k-acc-bg);color:var(--k-acc);border-radius:6px;padding:8px 12px;font-size:13px}
+.list{border:1px solid var(--k-line2);border-radius:6px;max-height:240px;overflow:auto}
+.list .it{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--k-line2)}
+.list .it:last-child{border-bottom:0}
+.list .it .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kind{font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid var(--k-line)}
+.kind.manual{color:var(--k-acc);border-color:var(--k-acc)}
+.prog{height:8px;background:var(--k-line2);border-radius:4px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--k-acc);transition:width .15s}
+.log{font:12px/1.6 var(--k-mono);background:var(--k-sub);border:1px solid var(--k-line2);border-radius:6px;height:150px;overflow:auto;padding:8px 10px;margin-top:10px;white-space:pre-wrap}
+.drop{border:2px dashed var(--k-line);border-radius:8px;padding:26px;text-align:center;color:var(--k-mut)}
+.drop.over{border-color:var(--k-acc);background:var(--k-acc-bg)}
+.st{font-size:12px;padding:1px 8px;border-radius:9px}
+.st.new{background:var(--k-acc-bg);color:var(--k-acc)}
+.st.dup{background:var(--k-warn-bg);color:var(--k-warn)}
+.st.same{background:var(--k-sub);color:var(--k-faint)}
+.st.fdup{background:var(--k-sub);color:var(--k-warn)}
+.st.bad{background:var(--k-danger-bg);color:var(--k-danger)}
+
+.list .it.bad{background:var(--k-danger-bg)}
+.r-fail{color:var(--k-danger)}
+/* 弹窗 */
+.mask{position:fixed;inset:0;background:rgba(8,16,15,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.dlg{width:520px;max-width:100%;max-height:100%;display:flex;flex-direction:column;background:var(--k-panel);border:1px solid var(--k-line);border-radius:10px;box-shadow:var(--k-shadow)}
+.dlg header{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--k-line2)}
+.dlg header h3{margin:0;font-size:16px;flex:1}
+.dlg header .x{background:none;border:0;font-size:20px;line-height:1;color:var(--k-faint)}
+.dlg .bd{padding:16px 18px;overflow:auto}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--k-line2)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--k-line2);margin:-4px 0 14px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 12px;color:var(--k-mut)}
+.tabs button.on{color:var(--k-fg);border-bottom-color:var(--k-acc);font-weight:600}
+.pw{display:flex;gap:6px}
+.pw input{flex:1}
+.toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:var(--k-fg);color:var(--k-bg);padding:8px 16px;border-radius:6px;font-size:13px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.dirs .it{cursor:pointer}
+.dirs .it.on{background:var(--k-acc-bg);color:var(--k-acc)}
+
+/* 油猴演示 */
+#script{height:calc(100% - 30px);display:flex}
+.scn{width:230px;flex:none;background:var(--k-panel);border-right:1px solid var(--k-line);padding:14px 10px;overflow:auto}
+.scn h4{margin:4px 8px 8px;font-size:12px;color:var(--k-faint);font-weight:500}
+.scn .lockst{margin:14px 8px 0;font-size:13px}
+.browser{flex:1;min-width:0;display:flex;flex-direction:column;margin:16px;border:1px solid var(--k-line);border-radius:10px;overflow:hidden;background:#fff;position:relative}
+.chrome{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e9ecef;border-bottom:1px solid #d5d9dc;color:#333}
+.chrome .addr{flex:1;background:#fff;border-radius:14px;padding:4px 14px;font-size:13px;color:#333}
+.chrome .tm{width:22px;height:22px;border-radius:5px;background:#222;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer}
+.tmmenu{position:absolute;right:8px;top:40px;width:240px;background:#fff;color:#222;border:1px solid #ccc;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.2);z-index:20;font-size:13px}
+.tmmenu div{padding:8px 12px;border-bottom:1px solid #eee}
+.tmmenu div.c{cursor:pointer}
+.tmmenu div.c:hover{background:#f2f2f2}
+.tmmenu div.s{color:#666;font-size:12px}
+.web{flex:1;overflow:auto;background:#f6f7f9;color:#222;position:relative;font-family:Arial,"Microsoft YaHei",sans-serif}
+.web .wh{background:#fff;border-bottom:1px solid #e3e3e3;padding:12px 24px;font-weight:700;color:#e4393c;font-size:18px}
+.lgform{width:340px;margin:40px auto;background:#fff;border:1px solid #e5e5e5;border-radius:4px;padding:24px;position:relative}
+.lgform h3{margin:0 0 16px;font-size:18px;color:#333}
+.lgform input{width:100%;border:1px solid #ccc;border-radius:2px;padding:9px 10px;margin-bottom:12px;background:#fff;color:#222;box-shadow:none}
+.lgform button.sub{width:100%;background:#e4393c;color:#fff;border:0;padding:10px;border-radius:2px;font-size:15px}
+.lgform .ms{font-size:12px;color:#888;margin-top:10px}
+.ifr{width:400px;margin:30px auto;border:2px dashed #999;padding:8px;background:#fff}
+.ifr .cap{font-size:12px;color:#888;margin-bottom:6px}
+.ifr .lgform{margin:0 auto;border:0}
+
+/* 脚本 UI（在真实脚本中位于 closed Shadow DOM） */
+.kd{font:13px/1.5 var(--k-font);color:var(--k-fg)}
+.kd-prompt{position:absolute;top:12px;right:16px;width:330px;background:var(--k-panel);border:1px solid var(--k-line);border-radius:10px;box-shadow:var(--k-shadow);z-index:10;overflow:hidden}
+.kd-prompt .h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--k-line2);font-weight:600}
+.kd-prompt .h svg{width:18px;height:18px}
+.kd-prompt .h .x{margin-left:auto;background:none;border:0;color:var(--k-faint);font-size:18px;line-height:1}
+.kd-prompt .b{padding:12px 14px;display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center}
+.kd-prompt .b label{color:var(--k-mut);font-size:12px}
+.kd-prompt .b input,.kd-prompt .b select{width:100%;padding:4px 8px}
+.kd-prompt .f{display:flex;gap:6px;padding:0 14px 12px;flex-wrap:wrap}
+.kd-prompt .f .lnk{margin-left:auto;font-size:12px;color:var(--k-faint)}
+.kd-old{grid-column:1/-1;font-size:12px;color:var(--k-warn);background:var(--k-warn-bg);border-radius:5px;padding:4px 8px}
+.kd-pick{position:absolute;width:290px;background:var(--k-panel);border:1px solid var(--k-line);border-radius:8px;box-shadow:var(--k-shadow);z-index:10;overflow:hidden}
+.kd-pick .h{padding:7px 12px;font-size:12px;color:var(--k-faint);border-bottom:1px solid var(--k-line2);display:flex;align-items:center;gap:6px}
+.kd-pick button.acc{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;padding:8px 12px;text-align:left;border-bottom:1px solid var(--k-line2)}
+.kd-pick button.acc:hover,.kd-pick button.acc.focus{background:var(--k-acc-bg)}
+.kd-pick button.acc small{color:var(--k-faint);font-size:12px}
+.kd-icon{position:absolute;width:22px;height:22px;border-radius:5px;background:var(--k-acc);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:9;border:0;padding:0}
+.kd-icon svg{width:14px;height:14px}
+.kd-unlock{padding:12px}
+.kd-unlock input{width:100%;margin:6px 0 8px}
+.kd-unlock .err{color:var(--k-danger);font-size:12px;min-height:16px}
+</style>
+</head>
+<body>
+<div class="demobar"><b>KeyDock demo（模拟数据，不连接 NAS）</b>
+  <button id="dmA" class="on" onclick="demo('admin')">管理后台</button>
+  <button id="dmS" onclick="demo('script')">油猴脚本演示</button>
+  <span style="flex:1"></span>
+  <button onclick="resetDemo()">重置为首次使用</button>
+</div>
+
+<!-- ============ 管理后台 ============ -->
+<div id="admin">
+  <div class="top"><div class="topin">
+    <div class="logo"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="var(--k-acc)"/><circle cx="12" cy="14" r="5" fill="none" stroke="var(--k-acc-fg)" stroke-width="3"/><path d="M16 16h9m-3 0v4m-3-4v3" stroke="var(--k-acc-fg)" stroke-width="3" stroke-linecap="round"/><path d="M6 26h20" stroke="var(--k-acc-fg)" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>密钥坞 <small>KeyDock</small></div>
+    <nav class="nav hide" id="nav">
+      <button data-p="items" class="on" onclick="go('items')">账号</button>
+      <button data-p="import" onclick="go('import')">导入</button>
+      <button data-p="devices" onclick="go('devices')">设备</button>
+      <button data-p="settings" onclick="go('settings')">设置</button>
+    </nav>
+    <span class="sp"></span>
+    <span class="sync hide" id="syncst"><span class="dot"></span>已连接 · 刚刚同步</span>
+    <button class="btn sm hide" id="lockBtn" onclick="lockVault()">锁定</button>
+  </div></div>
+  <div class="main" id="main"></div>
+  <div class="foot"><span>nas.example.com:10086</span><span>v1.0.0 by Mr lin</span></div>
+</div>
+
+<!-- ============ 油猴演示 ============ -->
+<div id="script" class="hide">
+  <div class="scn">
+    <h4>场景</h4>
+    <button class="grp on" data-s="save" onclick="scene('save')"><span>新网站登录 → 保存提示</span></button>
+    <button class="grp" data-s="update" onclick="scene('update')"><span>密码变了 → 更新提示</span></button>
+    <button class="grp" data-s="one" onclick="scene('one')"><span>一个账号 → 自动填写</span></button>
+    <button class="grp" data-s="multi" onclick="scene('multi')"><span>多个账号 → 选择列表</span></button>
+    <button class="grp" data-s="step" onclick="scene('step')"><span>分步登录（先用户名）</span></button>
+    <button class="grp" data-s="iframe" onclick="scene('iframe')"><span>iframe 里的登录框</span></button>
+    <button class="grp" data-s="locked" onclick="scene('locked')"><span>未解锁 → 小图标解锁</span></button>
+    <button class="grp" data-s="offline" onclick="scene('offline')"><span>NAS 连不上 → 离线</span></button>
+    <div class="lockst mut" id="lockst"></div>
+  </div>
+  <div class="browser">
+    <div class="chrome">
+      <span>‹ › ⟳</span>
+      <div class="addr" id="addr">https://passport.example.com/login</div>
+      <div class="tm" onclick="tmMenu()" title="Tampermonkey">TM</div>
+    </div>
+    <div class="tmmenu hide" id="tmmenu"></div>
+    <div class="web" id="web"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div id="modal"></div>
+
+<script>
+/* ---------------- 模拟数据 ---------------- */
+const D = {
+  inited:false, unlocked:false, page:'items', group:'all', q:'', busy:false,
+  rk:'',
+  groups:[{id:'g1',name:'工作'},{id:'g2',name:'购物'},{id:'g3',name:'内网设备'}],
+  items:[
+    {id:1,title:'淘宝',url:'https://login.taobao.com',user:'mylxnet',pw:'Tb#2026safe',g:'g2',t:'2026-12-10 21:14'},
+    {id:2,title:'京东',url:'https://passport.jd.com',user:'138****6621',pw:'Jd!88aa',g:'g2',t:'2026-12-02 09:30'},
+    {id:3,title:'GitHub',url:'https://github.com/login',user:'mylxnet',pw:'gh_9xQ!vv',g:'g1',t:'2026-11-28 16:05'},
+    {id:4,title:'阿里云',url:'https://account.aliyun.com',user:'mylxnet@qq.com',pw:'Ali@2026',g:'g1',t:'2026-11-21 11:42'},
+    {id:5,title:'阿里云（子账号）',url:'https://signin.aliyun.com',user:'deploy@mylxnet',pw:'Dep#7781',g:'g1',t:'2026-11-20 10:01'},
+    {id:6,title:'飞牛 NAS',url:'https://nas.example.com:5667',user:'admin',pw:'Fn#home2026',g:'g3',t:'2026-11-15 20:20'},
+    {id:7,title:'路由器',url:'http://192.168.1.1',user:'admin',pw:'R0uter!',g:'g3',t:'2026-10-30 08:12'},
+    {id:8,title:'微软账号',url:'https://login.live.com',user:'mylxnet@outlook.com',pw:'Ms*2026k',g:'g1',t:'2026-10-11 13:33'},
+    {id:9,title:'bilibili',url:'https://passport.bilibili.com',user:'mylxnet',pw:'Bili2026!',g:'',t:'2026-09-03 22:47'},
+    {id:10,title:'12306',url:'https://kyfw.12306.cn',user:'mylxnet',pw:'Rail#12306',g:'',t:'2026-08-19 07:55'},
+  ],
+  history:{1:[{t:'2026-11-02 10:20',pw:'Tb#2025old',why:'手动修改'},{t:'2026-06-15 08:40',pw:'Tb2025',why:'同步冲突被覆盖'}],3:[{t:'2026-09-01 12:00',pw:'gh_old',why:'手动修改'}]},
+  deleted:[{id:91,title:'旧论坛',url:'https://bbs.example.cn',user:'lin',pw:'x',t:'2026-12-01 18:22'}],
+  never:['ads.example.com','test.local'],
+  backups:[
+    {f:'keydock-auto-20261212-030000.db',k:'auto',s:'412 KB'},
+    {f:'keydock-auto-20261211-030000.db',k:'auto',s:'410 KB'},
+    {f:'keydock-manual-20261209-201544.db',k:'manual',s:'405 KB'},
+    {f:'keydock-auto-20261210-030000.db',k:'auto',s:'409 KB'},
+    {f:'keydock-pre_restore-20261205-110312.db',k:'pre_restore',s:'398 KB'},
+  ],
+  bk:{freq:'day',wd:'1',md:'1',time:'03:00',keep:30,dir:'backup'},
+  dirs:['backup','backup/weekly','archive','data'],
+devices:[
+    {id:'adm',name:'Windows · Edge（管理后台）',first:'2026-12-01 20:10',last:'2026-12-12 17:20',ip:'192.168.1.23',on:true,logs:[{t:'2026-12-12 17:20',ip:'192.168.1.23',r:'ok'},{t:'2026-12-11 21:02',ip:'192.168.1.23',r:'ok'}]},
+    {id:'tm',name:'Windows · Edge',first:'2026-12-01 20:15',last:'2026-12-12 09:01',ip:'192.168.1.23',on:true,logs:[{t:'2026-12-12 09:01',ip:'192.168.1.23',r:'ok'},{t:'2026-12-10 18:40',ip:'—',r:'offline'}]},
+    {id:'d3',name:'书房电脑 · Chrome',first:'2026-12-03 19:00',last:'2026-12-11 22:15',ip:'192.168.1.45',on:true,logs:[{t:'2026-12-11 22:15',ip:'192.168.1.45',r:'ok'}]},
+    {id:'d4',name:'Windows · Firefox',first:'2026-12-08 14:30',last:'2026-12-09 03:12',ip:'240e:3b7::91a2',on:false,logs:[{t:'2026-12-09 03:12',ip:'240e:3b7::91a2',r:'fail'},{t:'2026-12-09 03:11',ip:'240e:3b7::91a2',r:'fail'},{t:'2026-12-08 14:30',ip:'192.168.1.60',r:'ok'}]},
+  ],
+  nextId:100,
+};
+const KIND={auto:'自动',manual:'手动',pre_restore:'恢复前',pre_change:'改主密码前'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const host=u=>{try{return new URL(u).host}catch{return u}};
+const now=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
+const gname=id=>(D.groups.find(g=>g.id===id)||{}).name||'';
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1800)}
+function strength(p){let s=0;if(p.length>=12)s++;if(p.length>=16)s++;if(/[a-z]/.test(p)&&/[A-Z]/.test(p))s++;if(/\d/.test(p))s++;if(/[^A-Za-z0-9]/.test(p))s++;return Math.min(s,4)}
+function meter(el,p){const s=strength(p),c=['var(--k-danger)','var(--k-danger)','var(--k-warn)','var(--k-ok)','var(--k-ok)'];el.style.width=(p?(s+1)*20:0)+'%';el.style.background=c[s]}
+function genRK(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let o=[];for(let i=0;i<6;i++){let g='';for(let j=0;j<5;j++)g+=a[Math.floor(Math.random()*a.length)];o.push(g)}return o.join('-')}
+
+/* ---------------- 外壳 ---------------- */
+function demo(w){$('#admin').classList.toggle('hide',w!=='admin');$('#script').classList.toggle('hide',w!=='script');$('#dmA').classList.toggle('on',w==='admin');$('#dmS').classList.toggle('on',w==='script');if(w==='script')scene(S.cur)}
+function resetDemo(){D.inited=false;D.unlocked=false;S.unlocked=false;render();demo('admin');toast('已重置为首次使用')}
+function shell(){const u=D.inited&&D.unlocked;$('#nav').classList.toggle('hide',!u);$('#syncst').classList.toggle('hide',!u);$('#lockBtn').classList.toggle('hide',!u);
+  document.querySelectorAll('#nav button').forEach(b=>{b.classList.toggle('on',b.dataset.p===D.page);b.disabled=D.busy&&b.dataset.p!==D.page});$('#lockBtn').disabled=D.busy}
+function go(p){if(D.busy)return;D.page=p;render()}
+function lockVault(){D.unlocked=false;render()}
+function render(){shell();const m=$('#main');
+  if(!D.inited)return initView(m);
+  if(!D.unlocked)return unlockView(m);
+  ({items:itemsView,import:importView,devices:devicesView,settings:settingsView})[D.page](m)}
+window.addEventListener('beforeunload',e=>{if(D.busy){e.preventDefault();e.returnValue=''}});
+
+/* ---------------- 初始化 ---------------- */
+function initView(m){m.innerHTML=`<div class="center"><div class="gate">
+  <h2>设置主密码</h2><p class="mut">主密码只在浏览器里使用，服务端无法找回。</p>
+  <div class="fld"><label>主密码（至少 12 位）</label><input type="password" id="p1" autocomplete="new-password"><div class="meter"><i id="mt"></i></div><div class="err" id="e1"></div></div>
+  <div class="fld"><label>再次输入</label><input type="password" id="p2" autocomplete="new-password"><div class="err" id="e2"></div></div>
+  <button class="btn pri wide" id="ok" disabled>下一步</button></div></div>`;
+  const chk=()=>{const a=$('#p1').value,b=$('#p2').value;meter($('#mt'),a);
+    $('#e1').textContent=a&&a.length<12?`还差 ${12-a.length} 位`:'';
+    $('#e2').textContent=b&&a!==b?'两次输入不一致':'';
+    $('#ok').disabled=!(a.length>=12&&a===b)};
+  $('#p1').oninput=chk;$('#p2').oninput=chk;
+  $('#ok').onclick=()=>{D.rk=genRK();rkView(m,()=>{D.inited=true;D.unlocked=true;D.page='items';S.unlocked=true;render();toast('密码库已创建')})};$('#p1').focus()}
+function rkView(m,done,title='保存恢复密钥'){m.innerHTML=`<div class="center"><div class="gate">
+  <h2>${title}</h2><p class="mut">忘记主密码时，用它重设。只显示这一次。</p>
+  <div class="rk" id="rk">${D.rk}</div>
+  <div class="row"><button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(D.rk);toast('已复制恢复密钥')">复制</button><button class="btn" onclick="window.print()">打印</button></div>
+  <label class="chk"><input type="checkbox" id="saved"> 我已把恢复密钥抄写或打印，并离线保存</label>
+  <button class="btn pri wide" id="ok" disabled>完成</button></div></div>`;
+  $('#saved').onchange=e=>$('#ok').disabled=!e.target.checked;$('#ok').onclick=done}
+
+/* ---------------- 解锁 / 忘记主密码 ---------------- */
+let fails=0;
+function unlockView(m){m.innerHTML=`<div class="center"><div class="gate">
+  <h2>解锁密码库</h2><p class="mut">关闭浏览器后需要重新输入。</p>
+  <div class="fld"><label>主密码</label><input type="password" id="mp" ><div class="err" id="e"></div></div>
+  <button class="btn pri wide" id="ok">解锁</button>
+  <div class="row" style="justify-content:center;margin-top:14px"><button class="lnk" onclick="forgotView($('#main'))">忘记主密码</button></div></div></div>`;
+  const go_=()=>{const v=$('#mp').value;if(v.length<12){fails++;logUnlock('adm','fail');const left=5-fails;$('#e').textContent=left>0?`主密码错误，还可尝试 ${left} 次`:'失败次数过多，请 15 分钟后再试';if(left<=0){$('#ok').disabled=true;$('#mp').disabled=true}return}
+    fails=0;logUnlock('adm','ok');D.unlocked=true;S.unlocked=true;render()};
+  $('#ok').onclick=go_;$('#mp').onkeydown=e=>{if(e.key==='Enter')go_()};$('#mp').focus()}
+function forgotView(m){m.innerHTML=`<div class="center"><div class="gate">
+  <h2>用恢复密钥重设主密码</h2><p class="mut">重设后会生成新的恢复密钥，旧的立即作废。</p>
+  <div class="fld"><label>恢复密钥</label><input type="text" class="mono" id="rkin" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"><div class="err" id="e0"></div></div>
+  <div class="fld"><label>新主密码（至少 12 位）</label><input type="password" id="p1"><div class="meter"><i id="mt"></i></div><div class="err" id="e1"></div></div>
+  <div class="fld"><label>再次输入</label><input type="password" id="p2"><div class="err" id="e2"></div></div>
+  <div class="row"><button class="btn" onclick="render()">返回</button><span style="flex:1"></span><button class="btn pri" id="ok" disabled>重设</button></div></div></div>`;
+  const chk=()=>{const r=$('#rkin').value.trim().toUpperCase(),a=$('#p1').value,b=$('#p2').value;meter($('#mt'),a);
+    const rok=/^([A-Z0-9]{5}-){5}[A-Z0-9]{5}$/.test(r);
+    $('#e0').textContent=r&&!rok?'格式应为 6 组、每组 5 位，用 - 分隔':'';
+    $('#e1').textContent=a&&a.length<12?`还差 ${12-a.length} 位`:'';$('#e2').textContent=b&&a!==b?'两次输入不一致':'';
+    $('#ok').disabled=!(rok&&a.length>=12&&a===b)};
+  ['rkin','p1','p2'].forEach(i=>$('#'+i).oninput=chk);
+  $('#ok').onclick=()=>{D.rk=genRK();rkView(m,()=>{D.unlocked=true;S.unlocked=true;render();toast('主密码已重设，其他电脑需重新解锁')},'新的恢复密钥')}}
+
+/* ---------------- 账号列表 ---------------- */
+function itemsView(m){
+  const cnt=id=>id==='all'?D.items.length:id==='none'?D.items.filter(i=>!i.g).length:D.items.filter(i=>i.g===id).length;
+  m.innerHTML=`<div class="iwrap"><aside class="side"><h4>分组</h4>
+    ${[{id:'all',name:'全部'},...D.groups,{id:'none',name:'未分组'}].map(g=>`<button class="grp ${D.group===g.id?'on':''}" onclick="D.group='${g.id}';render()"><span>${esc(g.name)}</span>
+      ${g.id.startsWith('g')?`<span class="ops"><span class="lnk" onclick="event.stopPropagation();groupDlg('${g.id}')">改</span></span>`:''}<span>${cnt(g.id)}</span></button>`).join('')}
+    <button class="grp" onclick="groupDlg()"><span class="mut">+ 新建分组</span></button></aside>
+  <section class="content">
+    <div class="toolbar"><input type="text" id="q" placeholder="搜索网站、网址或用户名" value="${esc(D.q)}"><span class="count" id="cnt"></span><span style="flex:1"></span><button class="btn pri" onclick="editDlg()">新增账号</button></div>
+    <div class="tblwrap"><table>
+      <colgroup><col style="width:34%"><col style="width:24%"><col style="width:12%"><col style="width:130px"><col style="width:130px"></colgroup>
+      <thead><tr><th>网站</th><th>用户名</th><th>分组</th><th>修改时间</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+  </section></div>`;
+  $('#q').oninput=e=>{D.q=e.target.value;fillRows()};fillRows()}
+function fillRows(){const q=D.q.trim().toLowerCase();
+  const rows=D.items.filter(i=>(D.group==='all'||(D.group==='none'?!i.g:i.g===D.group))&&(!q||[i.title,i.url,i.user].some(v=>v.toLowerCase().includes(q)))).sort((a,b)=>b.t.localeCompare(a.t));
+  $('#cnt').textContent=`${rows.length} 个`;
+  $('#tb').innerHTML=rows.length?rows.map(i=>`<tr>
+    <td><div class="site"><span class="fav">${esc(i.title[0].toUpperCase())}</span><div><b title="${esc(i.title)}">${esc(i.title)}</b><small title="${esc(i.url)}">${esc(host(i.url))}</small></div></div></td>
+    <td title="${esc(i.user)}">${esc(i.user)}</td><td>${i.g?`<span class="tag">${esc(gname(i.g))}</span>`:'<span class="mut">—</span>'}</td>
+    <td class="mut mono" style="font-size:12px">${i.t}</td>
+    <td class="ops"><button class="btn sm" onclick="editDlg(${i.id})">编辑</button><button class="btn sm dan" onclick="delItem(${i.id})">删除</button></td></tr>`).join('')
+    :`<tr><td colspan="5" class="empty">${q?'没有匹配的账号':'这个分组还没有账号'}</td></tr>`}
+function copy(id,f){const i=D.items.find(x=>x.id===id);navigator.clipboard&&navigator.clipboard.writeText(f==='pw'?i.pw:i.user).catch(()=>{});toast(f==='pw'?'密码已复制，30 秒后清空剪贴板':'用户名已复制')}
+function delItem(id){const i=D.items.find(x=>x.id===id);
+  confirmDlg('删除账号',`删除「${esc(i.title)}」的 ${esc(i.user)}？可以在 设置 → 已删除 里找回。`,'删除',()=>{D.items=D.items.filter(x=>x.id!==id);D.deleted.unshift({...i,t:now()});render();toast('已删除')},true)}
+
+/* ---------------- 弹窗 ---------------- */
+function modal(html,w=520){$('#modal').innerHTML=`<div class="mask"><div class="dlg" style="width:${w}px">${html}</div></div>`}
+function closeM(){$('#modal').innerHTML=''}
+function confirmDlg(t,msg,okTxt,fn,danger){modal(`<header><h3>${t}</h3><button class="x" onclick="closeM()">×</button></header><div class="bd">${msg}</div>
+  <footer><button class="btn" onclick="closeM()">取消</button><button class="btn ${danger?'dan solid':'pri'}" id="cfok">${okTxt}</button></footer>`,440);$('#cfok').onclick=()=>{closeM();fn()}}
+function groupDlg(id){const g=D.groups.find(x=>x.id===id);
+  modal(`<header><h3>${g?'修改分组':'新建分组'}</h3><button class="x" onclick="closeM()">×</button></header>
+  <div class="bd"><div class="fld"><label>名称</label><input type="text" id="gn" value="${esc(g?g.name:'')}" maxlength="20"><div class="err" id="ge"></div></div>${g?'<div class="note">删除分组后，组内账号变为「未分组」。</div>':''}</div>
+  <footer>${g?'<button class="btn dan" id="gdel" style="margin-right:auto">删除分组</button>':''}<button class="btn" onclick="closeM()">取消</button><button class="btn pri" id="gok">保存</button></footer>`,400);
+  $('#gn').focus();
+  $('#gok').onclick=()=>{const n=$('#gn').value.trim();if(!n){$('#ge').textContent='请输入名称';return}if(D.groups.some(x=>x.name===n&&x!==g)){$('#ge').textContent='已有同名分组';return}
+    if(g)g.name=n;else D.groups.push({id:'g'+(++D.nextId),name:n});closeM();render()};
+  if(g)$('#gdel').onclick=()=>{D.items.forEach(i=>{if(i.g===id)i.g=''});D.groups=D.groups.filter(x=>x!==g);if(D.group===id)D.group='all';closeM();render()}}
+function editDlg(id){const i=id?D.items.find(x=>x.id===id):{title:'',url:'',user:'',pw:'',g:D.group.startsWith('g')?D.group:''};const h=(id&&D.history[id])||[];
+  modal(`<header><h3>${id?'编辑账号':'新增账号'}</h3><button class="x" onclick="closeM()">×</button></header>
+  <div class="bd">${id?`<div class="tabs"><button class="on" data-t="a">基本信息</button><button data-t="h">历史版本（${h.length}）</button></div>`:''}
+   <div id="ta"><div class="grid2">
+    <label>标题</label><input type="text" id="ft" value="${esc(i.title)}">
+    <label>网址</label><div><input type="text" id="fu" class="wide" value="${esc(i.url)}" placeholder="https://"><div class="err" id="fue" style="font-size:12px;color:var(--k-danger)"></div></div>
+    <label>用户名</label><input type="text" id="fn" value="${esc(i.user)}">
+    <label>密码</label><div class="pw"><input type="password" id="fp" class="mono" value="${esc(i.pw)}"><button class="btn sm" onclick="const p=$('#fp');p.type=p.type==='password'?'text':'password';this.textContent=p.type==='password'?'显示':'隐藏'">显示</button></div>
+    <label>分组</label><select id="fg"><option value="">未分组</option>${D.groups.map(g=>`<option value="${g.id}" ${i.g===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>
+   </div></div>
+   <div id="th" class="hide">${h.length?`<div class="list">${h.map((v,k)=>`<div class="it"><span class="mono mut" style="font-size:12px;width:120px">${v.t}</span><span class="grow mono" id="hv${k}">••••••••</span><span class="kind">${v.why}</span><button class="btn sm" onclick="$('#hv${k}').textContent=$('#hv${k}').textContent.startsWith('•')?'${esc(v.pw)}':'••••••••'">查看</button><button class="btn sm" onclick="restoreHist(${id},${k})">恢复此版本</button></div>`).join('')}</div><div class="note" style="margin-top:8px">每个账号保留最近 10 个版本。</div>`:'<div class="empty">还没有历史版本</div>'}</div>
+  </div>
+  <footer><button class="btn" onclick="closeM()">取消</button><button class="btn pri" id="fok">保存</button></footer>`);
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#ta').classList.toggle('hide',b.dataset.t!=='a');$('#th').classList.toggle('hide',b.dataset.t!=='h');$('#fok').classList.toggle('hide',b.dataset.t!=='a')});
+  $('#fok').onclick=()=>{const u=$('#fu').value.trim();if(!/^https?:\/\/[^\s/]+/.test(u)){$('#fue').textContent='网址要以 http:// 或 https:// 开头';return}
+    const v={title:$('#ft').value.trim()||host(u),url:u,user:$('#fn').value.trim(),pw:$('#fp').value,g:$('#fg').value,t:now()};
+    if(id){if(v.pw!==i.pw){(D.history[id]=D.history[id]||[]).unshift({t:i.t,pw:i.pw,why:'手动修改'});D.history[id]=D.history[id].slice(0,10)}Object.assign(i,v)}else D.items.push({id:++D.nextId,...v});
+    closeM();render();toast('已保存并同步')}}
+function restoreHist(id,k){const i=D.items.find(x=>x.id===id),v=D.history[id][k];
+  confirmDlg('恢复历史版本',`把密码恢复为 ${v.t} 的版本？当前版本会进入历史。`,'恢复',()=>{D.history[id].splice(k,1);D.history[id].unshift({t:i.t,pw:i.pw,why:'恢复前'});i.pw=v.pw;i.t=now();render();toast('已恢复')})}
+
+/* ---------------- 导入 ---------------- */
+let IMP=null;
+const SAMPLE=`name,url,username,password,note
+淘宝,https://login.taobao.com/,mylxnet,Tb#2026safe,
+淘宝,https://login.taobao.com/,lin_shop,Shop2026!,
+京东,https://passport.jd.com/new/login.aspx,138****6621,Jd!new2026,
+知乎,https://www.zhihu.com/signin,mylxnet,Zh#old11,
+知乎,https://www.zhihu.com/signin,mylxnet,Zh#9981,
+GitHub,https://github.com/login,mylxnet,gh_new2026,
+百度,https://passport.baidu.com/,mylxnet,Bd2026@@,
+网易邮箱,https://mail.163.com/,mylxnet@163.com,Wy!7766,
+,https://broken.example/,,,
+腾讯云,https://cloud.tencent.com/login,100023456,Tx@cloud1,`;
+function importView(m){m.innerHTML=`<div class="page"><h2>导入 Edge 密码</h2>
+  <div class="sec" id="impA"><div class="drop" id="drop">把 Edge 导出的 CSV 拖到这里，或 <button class="lnk" onclick="$('#fi').click()">选择文件</button>
+    <input type="file" id="fi" accept=".csv" class="hide"><div class="note" style="margin-top:6px">Edge：设置 → 密码 → 导出密码。文件只在浏览器里读取和加密。</div>
+    <div style="margin-top:10px"><button class="btn sm" onclick="parseCSV(SAMPLE,'示例.csv')">用示例数据演示</button></div></div>
+    <div id="fierr" style="margin-top:10px"></div></div>
+  <div id="impB"></div></div>`;
+  const dr=$('#drop');dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')};dr.ondragleave=()=>dr.classList.remove('over');
+  dr.ondrop=e=>{e.preventDefault();dr.classList.remove('over');readF(e.dataTransfer.files[0])};$('#fi').onchange=e=>{readF(e.target.files[0]);e.target.value=''}}
+function readF(f){if(!f)return;if(!/\.csv$/i.test(f.name)){$('#fierr').innerHTML='<div class="errbox">请选择 .csv 文件</div>';return}
+  if(f.size>20*1024*1024){$('#fierr').innerHTML='<div class="errbox">文件超过 20 MB</div>';return}
+  const r=new FileReader();r.onload=()=>parseCSV(String(r.result).replace(/^\uFEFF/,''),f.name);r.readAsText(f,'utf-8')}
+function csvRows(t){const out=[];let row=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
+  else if(ch==='"')q=true;else if(ch===','){row.push(c);c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(c);out.push(row);row=[];c=''}else c+=ch}
+  if(c||row.length){row.push(c);out.push(row)}return out.filter(r=>r.some(x=>x!==''))}
+function parseCSV(t,fname){const rows=csvRows(t);const hd=(rows.shift()||[]).map(s=>s.trim().toLowerCase());
+  const ix={n:hd.indexOf('name'),u:hd.indexOf('url'),us:hd.indexOf('username'),p:hd.indexOf('password')};
+  if(ix.u<0||ix.us<0||ix.p<0){$('#fierr').innerHTML=`<div class="errbox">不是 Edge 导出的密码文件：表头需要包含 name、url、username、password。当前表头：${esc(hd.join(', '))}</div>`;$('#impB').innerHTML='';return}
+  if(rows.length>10000){$('#fierr').innerHTML='<div class="errbox">超过 10,000 条上限，请分批导入</div>';return}
+  $('#fierr').innerHTML='';
+  const R=rows.map((r,k)=>({k,title:r[ix.n]||'',url:r[ix.u]||'',user:r[ix.us]||'',pw:r[ix.p]||''}));
+  const seen=new Set();
+  for(let i=R.length-1;i>=0;i--){const v=R[i];
+    if(!/^https?:\/\//.test(v.url)||!v.pw){v.st='bad';continue}
+    const key=host(v.url)+'\n'+v.user;if(seen.has(key)){v.st='fdup';continue}seen.add(key);
+    const ex=D.items.find(i=>host(i.url)===host(v.url)&&i.user===v.user);v.st=!ex?'new':ex.pw===v.pw?'same':'dup';v.act='keep'}
+  R.forEach(v=>v.on=v.st==='new'||v.st==='dup');IMP={fname,rows:R};impPreview()}
+const ACT={keep:'保留现有',over:'用 CSV 覆盖',both:'两个都保留'};
+const STL={new:'新增',dup:'密码不同',same:'完全相同',fdup:'文件内重复'};
+const counted=r=>r.on&&(r.st==='new'||(r.st==='dup'&&r.act!=='keep'));
+function impPreview(){const R=IMP.rows,c=s=>R.filter(r=>r.st===s).length;
+  $('#impB').innerHTML=`<div class="sec"><h3>预览：${esc(IMP.fname)}</h3>
+   <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:14px"><span><span class="st new">新增</span> ${c('new')}</span><span><span class="st dup">密码不同</span> ${c('dup')}</span><span><span class="st same">完全相同</span> ${c('same')}</span><span><span class="st fdup">文件内重复</span> ${c('fdup')}</span><span><span class="st bad">无法导入</span> ${c('bad')}</span>
+    <span style="flex:1"></span>${c('dup')?`<label class="mut" style="font-size:13px">密码不同的条目全部设为</label><select id="dupall"><option value="">选择…</option>${Object.entries(ACT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`:''}</div>
+   <div class="tblwrap" style="max-height:320px"><table><colgroup><col style="width:44px"><col style="width:18%"><col style="width:28%"><col style="width:20%"><col style="width:104px"><col style="width:140px"></colgroup>
+    <thead><tr><th><input type="checkbox" id="ca"></th><th>名称</th><th>网址</th><th>用户名</th><th>状态</th><th>处理</th></tr></thead>
+    <tbody>${R.map(r=>`<tr><td><input type="checkbox" data-k="${r.k}" ${r.on?'checked':''} ${r.st==='new'||r.st==='dup'?'':'disabled'}></td><td>${esc(r.title)||'<span class="mut">—</span>'}</td><td title="${esc(r.url)}">${esc(r.url)}</td><td>${esc(r.user)||'<span class="mut">—</span>'}</td>
+     <td><span class="st ${r.st}" ${r.st==='fdup'?'title="同一账号在文件里出现多次，只导入靠后的一行"':''}>${r.st==='bad'?(r.url?'缺少密码':'网址无效'):STL[r.st]}</span></td>
+     <td>${r.st==='dup'?`<select data-a="${r.k}" style="width:100%;padding:3px 6px">${Object.entries(ACT).map(([k,v])=>`<option value="${k}" ${r.act===k?'selected':''}>${v}</option>`).join('')}</select>`:'<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+   <div class="note" style="margin-top:8px">「用 CSV 覆盖」时旧密码进入历史版本；「两个都保留」会另存为一个新账号。</div>
+   <div class="row end" style="margin-top:14px"><span class="mut" id="selc" style="margin-right:auto"></span><button class="btn" onclick="IMP=null;importView($('#main'))">取消</button><button class="btn pri" id="go">加密并导入</button></div>
+   <div id="run" class="hide" style="margin-top:14px"><div class="prog"><i id="pg"></i></div><div class="log" id="lg"></div></div></div>`;
+  const upd=()=>{const n=R.filter(counted).length;$('#selc').textContent=`将导入 ${n} 条`;$('#go').disabled=!n};
+  document.querySelectorAll('#impB tbody input').forEach(x=>x.onchange=()=>{R[x.dataset.k].on=x.checked;upd()});
+  document.querySelectorAll('#impB tbody select').forEach(x=>x.onchange=()=>{R[x.dataset.a].act=x.value;upd()});
+  if($('#dupall'))$('#dupall').onchange=e=>{const v=e.target.value;if(!v)return;R.forEach(r=>{if(r.st==='dup')r.act=v});document.querySelectorAll('#impB tbody select').forEach(x=>x.value=v);e.target.value='';upd()};
+  $('#ca').onchange=e=>{document.querySelectorAll('#impB tbody input:not(:disabled)').forEach(x=>{x.checked=e.target.checked;R[x.dataset.k].on=x.checked});upd()};
+  upd();$('#go').onclick=runImport}
+function runImport(){const sel=IMP.rows.filter(counted);D.busy=true;shell();
+  $('#go').disabled=true;document.querySelectorAll('#impB input,#impB select').forEach(x=>x.disabled=true);$('#run').classList.remove('hide');
+  const lg=$('#lg'),log=s=>{lg.textContent+=`[${new Date().toLocaleTimeString()}] ${s}\n`;lg.scrollTop=lg.scrollHeight};
+  const lab=r=>r.st==='new'?'新增':r.act==='over'?'覆盖':'另存';
+  log(`开始导入 ${sel.length} 条，在浏览器内用 AES-256-GCM 加密`);let k=0;
+  const step=()=>{if(k<sel.length){const r=sel[k++];log(`${lab(r)}  ${host(r.url)}  ${r.user}  ✓`);$('#pg').style.width=(k/sel.length*90)+'%';setTimeout(step,260);return}
+    log('上传密文到服务端…');setTimeout(()=>{sel.forEach(r=>{const ex=D.items.find(i=>host(i.url)===host(r.url)&&i.user===r.user);
+      if(r.st==='dup'&&r.act==='over'&&ex){(D.history[ex.id]=D.history[ex.id]||[]).unshift({t:ex.t,pw:ex.pw,why:'导入覆盖'});ex.pw=r.pw;ex.t=now()}
+      else D.items.push({id:++D.nextId,title:(r.title||host(r.url))+(r.st==='dup'?'（导入）':''),url:r.url,user:r.user,pw:r.pw,g:'',t:now()})});
+      $('#pg').style.width='100%';log(`完成：成功 ${sel.length} 条，失败 0 条`);D.busy=false;shell();
+      $('#run').insertAdjacentHTML('beforeend',`<div class="okbox" style="margin-top:10px">导入完成。CSV 里的密码是明文，请删除本地的 ${esc(IMP.fname)}。 <button class="lnk" onclick="go('items')">查看账号</button></div>`)},700)};step()}
+
+/* ---------------- 设置 ---------------- */
+function settingsView(m){const b=D.bk;
+  m.innerHTML=`<div class="page"><h2>设置</h2>
+  <div class="sec"><h3>备份</h3><div class="grid2">
+    <label>自动备份</label><div class="row"><select id="bf"><option value="off">关闭</option><option value="day">每天</option><option value="week">每周</option><option value="month">每月</option></select>
+      <select id="bwd" class="hide">${['一','二','三','四','五','六','日'].map((d,k)=>`<option value="${k+1}">星期${d}</option>`).join('')}</select>
+      <select id="bmd" class="hide">${Array.from({length:28},(_,k)=>`<option value="${k+1}">${k+1} 日</option>`).join('')}</select>
+      <input type="time" id="bt" value="${b.time}"></div>
+    <label>保留份数</label><div class="row"><input type="number" id="bk" min="1" max="365" value="${b.keep}" style="width:90px"><span class="note">只清理自动备份；手动备份不会自动删除</span><span class="err" id="bke" style="color:var(--k-danger);font-size:12px"></span></div>
+    <label>备份目录</label><div class="row"><span class="mono" id="bdir">/kd/${esc(b.dir)}</span><button class="btn sm" onclick="dirDlg()">更改</button></div>
+    <label></label><div class="row"><button class="btn pri" onclick="saveBk()">保存设置</button><span class="note" id="bnext"></span></div>
+  </div>
+  <div class="row" style="margin:18px 0 10px"><b style="font-size:13px">备份列表</b><span style="flex:1"></span><button class="btn sm" onclick="backupNow()">立即备份</button><button class="btn sm" onclick="$('#rf').click()">从文件恢复</button><input type="file" id="rf" accept=".db" class="hide"></div>
+  <div class="list" id="blist"></div></div>
+
+  <div class="sec"><h3>永不保存的网站</h3><div class="list" id="nlist"></div></div>
+  <div class="sec"><h3>已删除</h3><div class="list" id="dlist"></div></div>
+
+  <div class="sec"><h3>修改主密码</h3><div class="grid2" style="max-width:520px">
+    <label>当前主密码</label><input type="password" id="c0">
+    <label>新主密码</label><div><input type="password" id="c1" class="wide"><div class="meter" style="margin-top:4px"><i id="cmt"></i></div></div>
+    <label>再次输入</label><input type="password" id="c2">
+    <label></label><div><div class="err" id="ce" style="color:var(--k-danger);font-size:12px;min-height:18px"></div><button class="btn pri" id="cok" disabled>修改并重新加密</button></div></div>
+    <div id="crun" class="hide" style="margin-top:12px"><div class="prog"><i id="cpg"></i></div><div class="log" id="clg"></div></div></div>
+
+  <div class="sec"><h3>关于</h3><div class="grid2">
+    <label>版本</label><span>v1.0.0 by Mr lin</span>
+    <label>油猴脚本</label><span><button class="lnk" onclick="toast('演示：打开 /keydock.user.js 由 Tampermonkey 安装')">https://nas.example.com:10086/keydock.user.js</button></span>
+    <label>数据目录</label><span class="mono">/kd/data/keydock.db</span></div></div></div>`;
+  $('#bf').value=b.freq;$('#bwd').value=b.wd;$('#bmd').value=b.md;
+  const fr=()=>{const f=$('#bf').value;$('#bwd').classList.toggle('hide',f!=='week');$('#bmd').classList.toggle('hide',f!=='month');$('#bt').classList.toggle('hide',f==='off');$('#bk').disabled=f==='off';nextTxt()};
+  $('#bf').onchange=fr;fr();
+  $('#bk').oninput=e=>{const v=+e.target.value;$('#bke').textContent=(v<1||v>365||!Number.isInteger(v))?'范围 1–365':''};
+  $('#rf').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!/\.db$/i.test(f.name)){toast('请选择 KeyDock 备份文件（.db）');return}restoreDlg(f.name)};
+  fillBk();fillNever();fillDel();
+  const cc=()=>{const a=$('#c0').value,n=$('#c1').value,r=$('#c2').value;meter($('#cmt'),n);
+    $('#ce').textContent=n&&n.length<12?'新主密码至少 12 位':r&&n!==r?'两次输入不一致':n&&n===a?'新旧主密码相同':'';$('#cok').disabled=!(a&&n.length>=12&&n===r&&n!==a)};
+  ['c0','c1','c2'].forEach(i=>$('#'+i).oninput=cc);$('#cok').onclick=changePw}
+function nextTxt(){const f=$('#bf').value;$('#bnext').textContent=f==='off'?'自动备份已关闭':`下次备份：${f==='day'?'明天':f==='week'?'下个星期'+'一二三四五六日'[$('#bwd').value-1]:'下月 '+$('#bmd').value+' 日'} ${$('#bt').value}`}
+function saveBk(){const v=+$('#bk').value;if(v<1||v>365||!Number.isInteger(v)){toast('保留份数范围 1–365');return}
+  Object.assign(D.bk,{freq:$('#bf').value,wd:$('#bwd').value,md:$('#bmd').value,time:$('#bt').value,keep:v});nextTxt();toast('备份设置已保存')}
+function fillBk(){const l=[...D.backups].sort((a,b)=>b.f.slice(-18).localeCompare(a.f.slice(-18)));
+  $('#blist').innerHTML=l.map(x=>{const m=x.f.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/);return `<div class="it"><span class="kind ${x.k==='manual'?'manual':''}">${KIND[x.k]}</span><span class="grow mono" style="font-size:12px">${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}</span><span class="mut" style="font-size:12px;width:60px;text-align:right">${x.s}</span>
+    <button class="btn sm" onclick="toast('已下载 ${x.f}（内容为密文）')">导出</button><button class="btn sm" onclick="restoreDlg('${x.f}')">恢复</button>${x.k!=='auto'?`<button class="btn sm dan" onclick="confirmDlg('删除备份','删除 ${x.f}？','删除',()=>{D.backups=D.backups.filter(b=>b.f!=='${x.f}');fillBk()},true)">删除</button>`:'<span style="width:50px"></span>'}</div>`}).join('')}
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
+function backupNow(){D.backups.push({f:`keydock-manual-${stamp()}.db`,k:'manual',s:'414 KB'});fillBk();toast(`已备份到 /kd/${D.bk.dir}`)}
+function restoreDlg(f){modal(`<header><h3>从备份恢复</h3><button class="x" onclick="closeM()">×</button></header><div class="bd">
+  <p>恢复 <span class="mono">${esc(f)}</span>？</p><div class="warnbox">恢复前会自动备份当前数据。恢复后所有设备需要用<b>该备份对应的主密码</b>重新解锁。</div>
+  <div id="rrun" class="hide" style="margin-top:12px"><div class="prog"><i id="rpg"></i></div><div class="log" id="rlg" style="height:110px"></div></div></div>
+  <footer><button class="btn" id="rc" onclick="closeM()">取消</button><button class="btn dan solid" id="rok">恢复</button></footer>`,480);
+  $('#rok').onclick=()=>{D.busy=true;shell();$('#rok').disabled=true;$('#rc').disabled=true;document.querySelector('.dlg .x').disabled=true;$('#rrun').classList.remove('hide');
+    const st=['校验备份文件格式与版本…  ✓','备份当前数据 → keydock-pre_restore-'+stamp()+'.db  ✓','替换数据库…  ✓','完整性检查 PRAGMA integrity_check  ✓','吊销所有令牌  ✓'];let k=0;
+    const t=setInterval(()=>{$('#rlg').textContent+=st[k]+'\n';$('#rpg').style.width=((k+1)/st.length*100)+'%';if(++k===st.length){clearInterval(t);D.backups.push({f:`keydock-pre_restore-${stamp()}.db`,k:'pre_restore',s:'414 KB'});
+      setTimeout(()=>{D.busy=false;closeM();D.unlocked=false;S.unlocked=false;render();toast('恢复完成，请重新解锁')},600)}},450)}}
+function dirDlg(){let sel=D.bk.dir;
+  const draw=()=>{$('#dl').innerHTML=D.dirs.map(d=>`<div class="it ${d===sel?'on':''}" data-d="${esc(d)}"><span class="grow mono">/kd/${esc(d)}</span>${d==='data'?'<span class="note">数据库所在目录</span>':''}</div>`).join('');
+    document.querySelectorAll('#dl .it').forEach(x=>x.onclick=()=>{sel=x.dataset.d;draw()});$('#dok').disabled=sel==='data'};
+  modal(`<header><h3>选择备份目录</h3><button class="x" onclick="closeM()">×</button></header><div class="bd">
+   <div class="note" style="margin-bottom:8px">只能选择挂载根目录 /kd 下的子目录。</div><div class="list dirs" id="dl"></div>
+   <div class="row" style="margin-top:12px"><input type="text" id="nd" placeholder="新目录名，如 backup/2027" style="flex:1"><button class="btn sm" id="ndb">新建</button></div><div class="err" id="nde" style="color:var(--k-danger);font-size:12px;min-height:18px;margin-top:4px"></div></div>
+   <footer><button class="btn" onclick="closeM()">取消</button><button class="btn pri" id="dok">使用此目录</button></footer>`,460);draw();
+  $('#ndb').onclick=()=>{const v=$('#nd').value.trim().replace(/^\/+|\/+$/g,'');
+    if(!v||/(^|\/)\.\.(\/|$)/.test(v)||/[\\:*?"<>|]/.test(v)){$('#nde').textContent='目录名无效，不能包含 .. 或特殊字符';return}
+    if(D.dirs.includes(v)){$('#nde').textContent='目录已存在';return}$('#nde').textContent='';D.dirs.push(v);sel=v;$('#nd').value='';draw()};
+  $('#dok').onclick=()=>{D.bk.dir=sel;closeM();$('#bdir').textContent='/kd/'+sel;toast('备份目录已更改，立即生效')}}
+function fillNever(){$('#nlist').innerHTML=D.never.length?D.never.map((h,k)=>`<div class="it"><span class="grow">${esc(h)}</span><button class="btn sm" onclick="D.never.splice(${k},1);fillNever();toast('已移除，该网站会重新提示保存')">移除</button></div>`).join(''):'<div class="empty" style="padding:18px">没有</div>'}
+function fillDel(){$('#dlist').innerHTML=D.deleted.length?D.deleted.map((i,k)=>`<div class="it"><span class="grow">${esc(i.title)} · ${esc(i.user)} <span class="note">${esc(host(i.url))}</span></span><span class="note mono">删除于 ${i.t}</span><button class="btn sm" onclick="undel(${k})">找回</button></div>`).join(''):'<div class="empty" style="padding:18px">没有</div>'}
+function undel(k){const i=D.deleted.splice(k,1)[0];D.items.push({...i,id:++D.nextId,g:i.g||'',t:now()});fillDel();toast('已找回')}
+function changePw(){D.busy=true;shell();['c0','c1','c2'].forEach(i=>$('#'+i).disabled=true);$('#cok').disabled=true;$('#crun').classList.remove('hide');
+  const total=D.items.length+Object.values(D.history).flat().length;const lg=$('#clg'),log=s=>{lg.textContent+=s+'\n';lg.scrollTop=lg.scrollHeight};
+  const st=['验证当前主密码  ✓','服务端自动备份 → keydock-pre_change-'+stamp()+'.db  ✓','生成新的库密钥','重新加密 '+total+' 条记录（含历史版本）…'];let k=0,n=0;
+  const t=setInterval(()=>{if(k<st.length){log(st[k++]);$('#cpg').style.width=(k*8)+'%';return}
+    if(n<total){n=Math.min(total,n+3);$('#cpg').style.width=(32+n/total*60)+'%';if(n===total)log(`已加密 ${total}/${total}`);return}
+    clearInterval(t);log('提交（单个事务）  ✓');log('其他设备的令牌已失效');$('#cpg').style.width='100%';D.backups.push({f:`keydock-pre_change-${stamp()}.db`,k:'pre_change',s:'414 KB'});
+    setTimeout(()=>{D.busy=false;D.rk=genRK();rkView($('#main'),()=>{render();toast('主密码已修改')},'新的恢复密钥')},700)},220)}
+
+/* ---------------- 设备与解锁记录 ---------------- */
+function devicesView(m){m.innerHTML=`<div class="page"><h2>设备</h2><div class="sec"><div class="list" id="devlist" style="margin-bottom:12px;max-height:none"></div><div class="row"><span class="note" style="flex:1">删除设备会同时让它退出登录</span><button class="btn dan" onclick="confirmDlg('退出所有设备','所有电脑都要重新输入主密码才能使用。','全部退出',()=>{D.devices.forEach(d=>d.on=false);D.unlocked=false;S.unlocked=false;render();toast('已退出所有设备')},true)">退出所有设备</button></div></div></div>`;fillDev()}
+const RES={ok:'成功',fail:'失败',offline:'离线解锁（已补传）'};
+function logUnlock(id,r){const ip=r==='offline'?'—':'192.168.1.23';const d=D.devices.find(x=>x.id===id);
+  if(!d){D.devices.unshift({id,name:id==='adm'?'Windows · Edge（管理后台）':'Windows · Edge',first:now(),last:now(),ip,on:r!=='fail',logs:[{t:now(),ip,r}]});return}
+  d.logs.unshift({t:now(),ip,r});d.logs=d.logs.slice(0,100);d.last=now();if(r!=='offline')d.ip=ip;if(r!=='fail')d.on=true}
+function fillDev(){const el=$('#devlist');if(!el)return;
+  el.innerHTML=D.devices.length?D.devices.map((d,k)=>{const f=d.logs.filter(l=>l.r==='fail').length;
+    return `<div class="it ${f?'bad':''}"><span class="grow"><b style="font-weight:500">${esc(d.name)}</b>${f?` <span class="r-fail" style="font-size:12px">${f} 次解锁失败</span>`:''}<br><span class="note mono">首次 ${d.first} · 最近 ${d.last} · ${esc(d.ip)}</span></span>
+    <span class="kind ${d.on?'manual':''}">${d.on?'保持登录':'已退出'}</span><button class="btn sm" onclick="devLogs(${k})">解锁记录（${d.logs.length}）</button><button class="btn sm" onclick="devRename(${k})">改名</button><button class="btn sm dan" onclick="devDel(${k})">删除</button></div>`}).join('')
+    :'<div class="empty" style="padding:18px">没有设备</div>'}
+function devRename(k){const d=D.devices[k];
+  modal(`<header><h3>设备改名</h3><button class="x" onclick="closeM()">×</button></header><div class="bd"><div class="fld"><label>名称</label><input type="text" id="dn" maxlength="30" value="${esc(d.name)}"><div class="err" id="dne"></div></div></div>
+  <footer><button class="btn" onclick="closeM()">取消</button><button class="btn pri" id="dnok">保存</button></footer>`,400);$('#dn').focus();
+  $('#dnok').onclick=()=>{const n=$('#dn').value.trim();if(!n){$('#dne').textContent='请输入名称';return}d.name=n;closeM();fillDev()}}
+function devDel(k){const d=D.devices[k];
+  confirmDlg('删除设备',`删除「${esc(d.name)}」及其 ${d.logs.length} 条解锁记录？这台设备会立即退出登录，下次使用要重新输入主密码，并作为新设备出现。`,'删除',()=>{
+    D.devices.splice(k,1);if(d.id==='tm')S.unlocked=false;if(d.id==='adm'){D.unlocked=false;render()}else fillDev();toast('已删除，该设备已退出登录')},true)}
+function devLogs(k){const d=D.devices[k];
+  const draw=()=>{$('#lgl').innerHTML=d.logs.length?d.logs.map((l,j)=>`<div class="it"><span class="mono" style="font-size:12px;width:130px">${l.t}</span><span class="grow mono" style="font-size:12px">${esc(l.ip)}</span><span class="${l.r==='fail'?'r-fail':l.r==='offline'?'mut':''}" style="font-size:12px">${RES[l.r]}</span><button class="btn sm dan" data-j="${j}">删除</button></div>`).join(''):'<div class="empty" style="padding:18px">没有记录</div>';
+    $('#lgl').querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{d.logs.splice(+b.dataset.j,1);draw();fillDev()})};
+  modal(`<header><h3>解锁记录 · ${esc(d.name)}</h3><button class="x" onclick="closeM()">×</button></header><div class="bd"><div class="list" id="lgl" style="max-height:360px"></div><div class="note" style="margin-top:8px">每输入一次主密码记一条，每台设备保留最近 100 条。</div></div>
+  <footer><button class="btn" onclick="closeM()">关闭</button></footer>`,560);draw()}
+
+/* ================= 油猴脚本演示 ================= */
+const S={cur:'save',unlocked:true,offline:false,queue:0};
+const ICON=`<svg viewBox="0 0 32 32"><circle cx="12" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M16 16h9m-3 0v4m-3-4v3" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`;
+const SC={
+  save:{url:'https://www.zhihu.com/signin',brand:'知乎',fill:null},
+  update:{url:'https://passport.jd.com/new/login.aspx',brand:'京东',fill:null},
+  one:{url:'https://github.com/login',brand:'GitHub',fill:'auto'},
+  multi:{url:'https://account.aliyun.com/login',brand:'阿里云',fill:'pick'},
+  step:{url:'https://login.live.com/',brand:'Microsoft',fill:'step'},
+  iframe:{url:'https://www.bilibili.com/',brand:'bilibili',fill:'iframe'},
+  locked:{url:'https://login.taobao.com/',brand:'淘宝',fill:'locked'},
+  offline:{url:'https://kyfw.12306.cn/otn/resources/login.html',brand:'12306',fill:'offline'},
+};
+function scene(k){S.cur=k;document.querySelectorAll('.scn .grp').forEach(b=>b.classList.toggle('on',b.dataset.s===k));$('#tmmenu').classList.add('hide');
+  const c=SC[k];$('#addr').textContent=c.url;S.offline=k==='offline';
+  if(k==='locked')S.unlocked=false;else if(k!=='locked'&&!S.unlocked&&k!=='offline')S.unlocked=true;
+  $('#lockst').innerHTML=`状态：${S.unlocked?'已解锁':'已锁定'} · ${S.offline?'<span style="color:var(--k-warn)">离线</span>':'在线'}${S.queue?` · 待上传 ${S.queue}`:''}`;
+  const w=$('#web');
+  const form=(id,step)=>`<form class="lgform" id="${id}" onsubmit="return false"><h3>${step===2?'输入密码':'登录'}</h3>
+    ${step===2?`<div style="font-size:13px;color:#555;margin-bottom:10px">mylxnet@outlook.com</div>`:`<input type="text" name="u" placeholder="用户名 / 邮箱 / 手机号" autocomplete="username">`}
+    ${step===1?'':`<input type="password" name="p" placeholder="密码" autocomplete="current-password">`}
+    <button class="sub" type="submit">${step===1?'下一步':'登录'}</button><div class="ms">（模拟网站页面）</div></form>`;
+  if(k==='iframe')w.innerHTML=`<div class="wh" style="color:#00a1d6">${c.brand}</div><div class="ifr"><div class="cap">iframe：https://passport.bilibili.com/login（与顶层同主域 bilibili.com → 允许自动填写）</div>${form('f1')}</div>`;
+  else if(k==='step')w.innerHTML=`<div class="wh" style="color:#0067b8">${c.brand}</div>${form('f1',1)}`;
+  else w.innerHTML=`<div class="wh">${c.brand}</div>${form('f1')}`;
+  wire(k)}
+function matches(k){return {one:[D.items[2]],multi:[D.items[3],D.items[4]],locked:[D.items[0]],offline:[D.items[9]],iframe:[D.items[8]],step:[D.items[7]],update:[D.items[1]]}[k]||[]}
+function wire(k){const f=$('#f1'),u=f.querySelector('[name=u]'),p=f.querySelector('[name=p]');
+  if(k==='save'||k==='update'){if(k==='update'){u.value='138****6621'}
+    f.querySelector('.sub').onclick=()=>{if(!u.value||!p.value){toast('（网站）请输入用户名和密码');return}prompt_(k,u.value,p.value)};
+    f.insertAdjacentHTML('beforeend',`<div class="ms" style="color:#c60">演示：已预填测试账号，直接点「登录」</div>`)}
+  else if(k==='one'||k==='iframe'||k==='offline'){setTimeout(()=>{const a=matches(k)[0];fillIn(u,p,a)},500)}
+  else if(k==='multi'){setTimeout(()=>picker(u,p,matches(k)),400)}
+  else if(k==='locked'){lockIcon(p||u,u,p)}
+  else if(k==='step'){setTimeout(()=>{u.value=matches(k)[0].user;},400);
+    f.querySelector('.sub').onclick=()=>{$('#web').innerHTML=`<div class="wh" style="color:#0067b8">Microsoft</div>`+`<form class="lgform" id="f1" onsubmit="return false"><h3>输入密码</h3><div style="font-size:13px;color:#555;margin-bottom:10px">${esc(u.value)}</div><input type="password" name="p" placeholder="密码"><button class="sub" type="submit">登录</button><div class="ms">（第 2 页：脚本记住了第 1 页的用户名）</div></form>`;
+      const p2=$('#f1 [name=p]');setTimeout(()=>{p2.value=matches('step')[0].pw;},400)}}}
+function fillIn(u,p,a){if(u){u.value=a.user;}if(p){p.value=a.pw;}}
+function pos(el,w){const r=el.getBoundingClientRect(),b=$('#web').getBoundingClientRect();return {l:r.left-b.left+$('#web').scrollLeft,t:r.bottom-b.top+$('#web').scrollTop+4,r:r.right-b.left}}
+function picker(u,p,list){const o=pos(u);const d=document.createElement('div');d.className='kd kd-pick';d.style.left=o.l+'px';d.style.top=o.t+'px';
+  d.innerHTML=`<div class="h">${ICON.replace('<svg','<svg style="width:14px;height:14px;color:var(--k-acc)"')} 密钥坞 · ${list.length} 个账号</div>`+list.map((a,k)=>`<button class="acc ${k===0?'focus':''}" data-k="${k}"><span>${esc(a.user)}</span><small>${esc(a.title)} · ${esc(host(a.url))}</small></button>`).join('');
+  $('#web').appendChild(d);d.querySelectorAll('.acc').forEach(b=>b.onclick=()=>{fillIn(u,p,list[b.dataset.k]);d.remove()});
+  setTimeout(()=>document.addEventListener('mousedown',function h(e){if(!d.contains(e.target)){d.remove();document.removeEventListener('mousedown',h)}}),0)}
+function lockIcon(anchor,u,p){const o=pos(anchor);const b=document.createElement('button');b.className='kd kd-icon';b.style.left=(o.r-28)+'px';b.style.top=(o.t-33)+'px';b.title='密钥坞：点击解锁';b.innerHTML=ICON.replace('currentColor','var(--k-acc-fg)').replace('currentColor','var(--k-acc-fg)');
+  $('#web').appendChild(b);b.onclick=()=>{const d=document.createElement('div');d.className='kd kd-pick';d.style.left=(o.r-290)+'px';d.style.top=o.t+'px';
+    d.innerHTML=`<div class="h">${ICON.replace('<svg','<svg style="width:14px;height:14px;color:var(--k-acc)"')} 密钥坞已锁定</div><div class="kd-unlock"><input type="password" id="kdp" placeholder="主密码"><div class="err" id="kde"></div><button class="btn pri sm wide" id="kdo">解锁</button></div>`;
+    $('#web').appendChild(d);$('#kdp').focus();const ok=()=>{if($('#kdp').value.length<12){logUnlock('tm','fail');$('#kde').textContent='主密码错误（演示：输入 12 位以上）';return}
+      S.unlocked=true;logUnlock('tm','ok');d.remove();b.remove();fillIn(u,p,matches('locked')[0]);scene_st()};
+    $('#kdo').onclick=ok;$('#kdp').onkeydown=e=>{if(e.key==='Enter')ok()}}}
+function scene_st(){$('#lockst').innerHTML=`状态：${S.unlocked?'已解锁':'已锁定'} · ${S.offline?'<span style="color:var(--k-warn)">离线</span>':'在线'}${S.queue?` · 待上传 ${S.queue}`:''}`}
+function prompt_(k,user,pw){const old=k==='update'?D.items[1]:null;const h=host(SC[k].url);
+  const d=document.createElement('div');d.className='kd kd-prompt';
+  d.innerHTML=`<div class="h"><span style="color:var(--k-acc)">${ICON}</span>${old?'更新密码？':'保存到密钥坞？'}<button class="x">×</button></div>
+   <div class="b"><label>网站</label><span>${esc(h)}</span><label>用户名</label><input type="text" value="${esc(user)}"><label>密码</label><input type="password" value="${esc(pw)}" class="mono">
+    ${old?'':`<label>分组</label><select><option value="">未分组</option>${D.groups.map(g=>`<option>${esc(g.name)}</option>`).join('')}</select>`}
+    ${old?'<div class="kd-old">已保存的密码和这次输入的不同，旧密码会进入历史版本</div>':''}</div>
+   <div class="f"><button class="btn pri sm" data-a="save">${old?'更新':'保存'}</button><button class="btn sm" data-a="no">不保存</button><button class="lnk" data-a="never">此网站永不保存</button></div>`;
+  $('.browser').appendChild(d);d.style.top='48px';
+  d.querySelector('.x').onclick=()=>d.remove();
+  d.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=b.dataset.a;d.remove();
+    if(a==='save'){if(old){(D.history[old.id]=D.history[old.id]||[]).unshift({t:old.t,pw:old.pw,why:'手动修改'});old.pw=pw;old.t=now()}else D.items.push({id:++D.nextId,title:h,url:SC[k].url,user,pw,g:'',t:now()});toast(old?'已更新，可在后台的历史版本找回旧密码':'已加密保存，后台账号列表可以看到')}
+    else if(a==='never'){D.never.push(h.replace(/^www\./,''));toast('已加入「永不保存」，可在 设置 中移除')}})}
+function tmMenu(){const m=$('#tmmenu');if(!m.classList.contains('hide')){m.classList.add('hide');return}
+  m.innerHTML=`<div class="s">密钥坞 KeyDock v1.0.0 · ${S.unlocked?'已解锁':'已锁定'} · ${S.offline?'离线':'在线'} · 待上传 ${S.queue} 条 · 上次同步 ${S.offline?'10 分钟前':'刚刚'}</div>
+   <div class="c" onclick="S.unlocked=!S.unlocked;$('#tmmenu').classList.add('hide');scene_st();toast(S.unlocked?'已解锁':'已锁定')">${S.unlocked?'锁定':'解锁'}</div>
+   <div class="c" onclick="$('#tmmenu').classList.add('hide');toast(S.offline?'NAS 连不上，60 秒后自动重试':'同步完成')">立即同步</div>
+   <div class="c" onclick="$('#tmmenu').classList.add('hide');demo('admin')">打开管理后台</div>`;m.classList.remove('hide')}
+
+/* ---------- 测试辅助：用户测试时不手动输入密码（PROJECT.md 14.1） ---------- */
+const TP={main:'KeyDock-Test-2026',neu:'KeyDock-New-2026',bad:'wrong-pass'};
+function tfill(e,v){if(e&&!e.value){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}}
+function tbtn(e,id,txt,fn){if(!e||document.getElementById(id))return;const b=document.createElement('button');b.type='button';b.id=id;b.className='btn sm';b.style.marginTop='6px';b.textContent=txt;b.onclick=fn;e.insertAdjacentElement('afterend',b)}
+function autofill(){const g=i=>document.getElementById(i);
+  if(g('p1')&&g('rkin')){tfill(g('rkin'),D.rk||genRK());tfill(g('p1'),TP.neu);tfill(g('p2'),TP.neu)}
+  else{tfill(g('p1'),TP.main);tfill(g('p2'),TP.main)}
+  if(g('mp')){tfill(g('mp'),TP.main);tbtn(g('mp'),'tw1','填入错误密码',()=>{g('mp').value=TP.bad})}
+  tfill(g('c0'),TP.main);tfill(g('c1'),TP.neu);tfill(g('c2'),TP.neu);
+  if(g('kdp')){tfill(g('kdp'),TP.main);tbtn(g('kdp'),'tw2','填入错误密码',()=>{g('kdp').value=TP.bad})}
+  if(!$('#script').classList.contains('hide')&&(S.cur==='save'||S.cur==='update')){const u=document.querySelector('#f1 [name=u]'),pw=document.querySelector('#f1 [name=p]');
+    tfill(u,'mylxnet');tfill(pw,S.cur==='update'?'Jd!new2026':'Zh#9981')}}
+new MutationObserver(autofill).observe(document.body,{childList:true,subtree:true});
+render();
+</script>
+</body>
+</html>

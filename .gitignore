@@ -1,0 +1,18 @@
+# 构建产物与二进制不入库
+/bin/
+/dist/
+*.exe
+*.tar
+*.db
+*.db-wal
+*.db-shm
+# 依赖与缓存
+node_modules/
+# 运行数据与日志
+/data/
+*.log
+# 本地环境
+.env
+# 明文导出文件（Edge 密码 CSV）
+*.csv
+!test/**/*.csv
