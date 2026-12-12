@@ -16,6 +16,35 @@ import (
 // ErrCorrupt 表示数据库文件损坏。
 var ErrCorrupt = errors.New("store: database corrupt")
 
+// ErrNotWritable 表示数据目录不可写。
+var ErrNotWritable = errors.New("store: directory not writable")
+
+// writableProbeName 为可写性探测文件名。
+const writableProbeName = ".kd_write_test"
+
+// CheckWritable 在 dir 下创建并删除探测文件，确认目录可写。
+// 失败返回包装了 ErrNotWritable 的错误，错误信息含目录路径。
+func CheckWritable(dir string) error {
+	path := filepath.Join(dir, writableProbeName)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrNotWritable, dir, err)
+	}
+	if _, err := f.Write([]byte("keydock-write-test")); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("%w: %s: %v", ErrNotWritable, dir, err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("%w: %s: %v", ErrNotWritable, dir, err)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("%w: %s: 删除探测文件失败: %v", ErrNotWritable, dir, err)
+	}
+	return nil
+}
+
 // schemaVersion 为当前阶段使用的 schema 版本。
 const schemaVersion = 1
 

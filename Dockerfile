@@ -29,7 +29,6 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=build /usr/share/zoneinfo/Asia/Shanghai /usr/share/zoneinfo/Asia/Shanghai
 
 COPY --from=build /out/keydock /keydock
-COPY --from=build /src/userscript/probe.user.js /usr/share/keydock/probe.user.js
 
 EXPOSE 10086
 

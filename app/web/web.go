@@ -5,5 +5,5 @@ import "embed"
 
 // FS 为后台静态文件集合。
 //
-//go:embed index.html app.css app.js icon.svg
+//go:embed index.html app.css app.js icon.svg shared
 var FS embed.FS

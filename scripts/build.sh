@@ -12,6 +12,9 @@ export GOPROXY=${GOPROXY:-https://goproxy.cn,direct}
 VERSION=$(cat "$ROOT/VERSION")
 mkdir -p "$OUT"
 
+echo "==> 生成油猴脚本打包副本"
+"$ROOT/scripts/gen_userscript.sh"
+
 cd "$ROOT/app"
 echo "==> go test ./..."
 go test ./...

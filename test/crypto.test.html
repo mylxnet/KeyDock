@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>密钥坞 KeyDock · 加密模块自检</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 24px; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.hint { margin: 0 0 16px; opacity: .75; }
+  #summary { font-weight: 600; margin: 12px 0; padding: 10px 12px; border-radius: 6px; background: rgba(127,127,127,.12); }
+  #summary.pass { color: #0a7d32; }
+  #summary.fail { color: #c62828; }
+  table { border-collapse: collapse; width: 100%; max-width: 980px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(127,127,127,.25); vertical-align: top; }
+  th { font-size: 13px; opacity: .8; }
+  td.status { font-weight: 700; white-space: nowrap; }
+  td.status.pass { color: #0a7d32; }
+  td.status.fail { color: #c62828; }
+  td.detail { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>密钥坞 KeyDock · 加密模块自检</h1>
+<p class="hint">本页打开后自动运行，无需输入任何内容。测试向量与 Node 单元测试一致。</p>
+<div id="summary">运行中…</div>
+<table>
+  <thead><tr><th>结果</th><th>断言</th><th>详情</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script src="/shared/crypto.js"></script>
+<script src="/shared/psl.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // 与 test/crypto.vectors.json 完全一致的固定向量。
+  var V = {
+    saltHex: '000102030405060708090a0b0c0d0e0f',
+    iter: 100000,
+    v1Password: 'KeyDock-Test-2026',
+    v1Auth: '2b74ecd83351a2c1ae413da41bcb7197c413d13418f295be42edf1f9e6f8427d',
+    v2VkPlain: '202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f',
+    v2Iv: '404142434445464748494a4b',
+    v2Cipher: '6f8a4655a09d55375a045a82d2b1541766813173e45707963a17b2edbe7996ec4d731d08b6b5008b99b5e569f4ea1492',
+    v3Password: '密钥坞🔑',
+    v3Auth: 'a154a2f4420b9bf5aff730f4432f374fc9da9cd0cca06f16d0573838a58407b9'
+  };
+
+  var rowsEl = document.getElementById('rows');
+  var summaryEl = document.getElementById('summary');
+  var total = 0;
+  var passed = 0;
+
+  function bytesFromHex(hex) {
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  function hexFromBytes(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) out += ('0' + bytes[i].toString(16)).slice(-2);
+    return out;
+  }
+
+  function eq(actual, expected, label) {
+    if (actual !== expected) {
+      throw new Error((label || '值') + ' 不符：实际 ' + actual + '，期望 ' + expected);
+    }
+  }
+
+  function addRow(name, pass, detail) {
+    total++;
+    if (pass) passed++;
+    var tr = document.createElement('tr');
+    var st = document.createElement('td');
+    st.className = 'status ' + (pass ? 'pass' : 'fail');
+    st.textContent = pass ? 'PASS' : 'FAIL';
+    var nm = document.createElement('td');
+    nm.textContent = name;
+    var dt = document.createElement('td');
+    dt.className = 'detail';
+    dt.textContent = detail || '';
+    tr.appendChild(st);
+    tr.appendChild(nm);
+    tr.appendChild(dt);
+    rowsEl.appendChild(tr);
+  }
+
+  // 执行一个断言，异常即 FAIL，并继续后续断言。
+  async function check(name, fn) {
+    try {
+      await fn();
+      addRow(name, true, '');
+    } catch (err) {
+      addRow(name, false, (err && err.message) ? err.message : String(err));
+    }
+  }
+
+  async function expectCode(fn, code) {
+    try {
+      await fn();
+    } catch (err) {
+      if (err && err.name === 'KDError' && err.code === code) return;
+      throw new Error('期望 ' + code + '，实际 ' + (err && err.code ? err.code : err));
+    }
+    throw new Error('期望抛出 ' + code + '，但未抛错');
+  }
+
+  async function main() {
+    var C = window.KDCrypto;
+    var P = window.KDPsl;
+    var salt = bytesFromHex(V.saltHex);
+
+    await check('常量：KDF_ITER=600000，SALT_LEN=16，IV_LEN=12，CIPHER_VERSION=1', function () {
+      eq(C.KDF_ITER, 600000, 'KDF_ITER');
+      eq(C.SALT_LEN, 16, 'SALT_LEN');
+      eq(C.IV_LEN, 12, 'IV_LEN');
+      eq(C.CIPHER_VERSION, 1, 'CIPHER_VERSION');
+      eq(C.RK_ALPHABET.length, 32, 'RK_ALPHABET 长度');
+    });
+
+    var mk1;
+    await check('V1：deriveAuth 与固定向量一致', async function () {
+      mk1 = await C.deriveMaster(V.v1Password, salt, V.iter);
+      var auth = await C.deriveAuth(mk1);
+      eq(hexFromBytes(auth), V.v1Auth, 'V1 auth');
+    });
+
+    await check('V2：包装密钥 + 固定 IV 加密与向量一致', async function () {
+      if (!mk1) mk1 = await C.deriveMaster(V.v1Password, salt, V.iter);
+      var wk = await C.deriveWrapKey(mk1);
+      var hex = await C._test.encWithIV(wk, bytesFromHex(V.v2VkPlain), bytesFromHex(V.v2Iv), 'keydock-vk');
+      eq(hex, V.v2Cipher, 'V2 cipher');
+    });
+
+    await check('V3：中文与 emoji 密码（NFC）与向量一致', async function () {
+      var mk3 = await C.deriveMaster(V.v3Password, salt, V.iter);
+      var auth = await C.deriveAuth(mk3);
+      eq(hexFromBytes(auth), V.v3Auth, 'V3 auth');
+    });
+
+    await check('往返：任意对象加密后原样解密（含中文、emoji、空字符串）', async function () {
+      var vk = await C.newVaultKey();
+      var obj = { title: '密钥坞🔑', user: '', note: '第一行\n第二行', n: 42, list: [1, 2, 3] };
+      var aad = C.itemAAD('item-1', 7);
+      var cipher = await C.encItem(vk, obj, aad);
+      var back = await C.decItem(vk, cipher, aad);
+      eq(JSON.stringify(back), JSON.stringify(obj), '往返结果');
+    });
+
+    await check('密文格式：键顺序固定为 v、iv、ct', async function () {
+      var vk = await C.newVaultKey();
+      var cipher = await C.encItem(vk, { a: 1 }, 'x:1');
+      eq(Object.keys(JSON.parse(cipher)).join(','), 'v,iv,ct', '键顺序');
+      eq(JSON.parse(cipher).v, 1, '版本');
+      eq(C.b64decode(JSON.parse(cipher).iv).length, 12, 'IV 长度');
+    });
+
+    await check('篡改密文 1 位 → DECRYPT_FAILED', async function () {
+      var vk = await C.newVaultKey();
+      var cipher = await C.encItem(vk, { a: 1 }, 'x:1');
+      var obj = JSON.parse(cipher);
+      var ct = C.b64decode(obj.ct);
+      ct[ct.length - 1] ^= 1;
+      obj.ct = C.b64encode(ct);
+      await expectCode(function () { return C.decItem(vk, JSON.stringify(obj), 'x:1'); }, 'DECRYPT_FAILED');
+    });
+
+    await check('AAD 不符 → DECRYPT_FAILED', async function () {
+      var vk = await C.newVaultKey();
+      var cipher = await C.encItem(vk, { a: 1 }, 'x:1');
+      await expectCode(function () { return C.decItem(vk, cipher, 'x:2'); }, 'DECRYPT_FAILED');
+    });
+
+    await check('错误密钥 → DECRYPT_FAILED', async function () {
+      var vk = await C.newVaultKey();
+      var other = await C.newVaultKey();
+      var cipher = await C.encItem(vk, { a: 1 }, 'x:1');
+      await expectCode(function () { return C.decItem(other, cipher, 'x:1'); }, 'DECRYPT_FAILED');
+    });
+
+    await check('恢复密钥：生成格式合法且可容错解析', function () {
+      var rk = C.newRecoveryKey();
+      if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}){5}$/.test(rk)) {
+        throw new Error('格式不符: ' + rk);
+      }
+      var parsed = C.parseRecoveryKey(rk.toLowerCase().replace(/-/g, ' '));
+      eq(parsed, rk, '容错解析');
+      var bad = false;
+      try { C.parseRecoveryKey('ABCDE-FGHJK-MNPQR-STUVW-XYZ2O-45678'); } catch (e) { bad = e.code === 'BAD_RECOVERY_KEY'; }
+      if (!bad) throw new Error('含 O 的恢复密钥应报 BAD_RECOVERY_KEY');
+    });
+
+    // psl 样例表逐条断言。
+    var samples = [
+      ['login.taobao.com', 'taobao.com'],
+      ['WWW.TaoBao.COM.', 'taobao.com'],
+      ['passport.jd.com:443', 'jd.com'],
+      ['a.com.cn', 'a.com.cn'],
+      ['b.com.cn', 'b.com.cn'],
+      ['x.y.gov.cn', 'y.gov.cn'],
+      ['mylxnet.github.io', 'mylxnet.github.io'],
+      ['nas.example.com:5667', '3222094.xyz'],
+      ['192.168.1.1:8080', '192.168.1.1'],
+      ['[240e:335::a784]:10086', '240e:335::a784'],
+      ['localhost:18090', 'localhost'],
+      ['nas', 'nas'],
+      ['com.cn', 'com.cn'],
+      ['a.b.co.uk', 'b.co.uk'],
+      ['user.pages.dev', 'user.pages.dev']
+    ];
+    for (var i = 0; i < samples.length; i++) {
+      (function (input, want) {
+        return checkAsync('psl: ' + input + ' → ' + want, function () {
+          eq(P.baseDomain(input), want, 'baseDomain');
+        });
+      })(samples[i][0], samples[i][1]);
+    }
+
+    // 上面 psl 断言以同步方式入队，稍等它们全部执行完。
+    await new Promise(function (resolve) { setTimeout(resolve, 0); });
+
+    summaryEl.className = passed === total ? 'pass' : 'fail';
+    summaryEl.textContent = '汇总：' + passed + ' / ' + total + ' 通过' + (passed === total ? '，全部 PASS' : '，存在 FAIL');
+    document.title = (passed === total ? 'PASS' : 'FAIL') + ' · 密钥坞加密自检';
+  }
+
+  // check 的同步版本（psl 断言无需 await，但保持统一输出）。
+  function checkAsync(name, fn) {
+    try {
+      fn();
+      addRow(name, true, '');
+    } catch (err) {
+      addRow(name, false, (err && err.message) ? err.message : String(err));
+    }
+    return Promise.resolve();
+  }
+
+  main().catch(function (err) {
+    addRow('测试入口异常', false, (err && err.message) ? err.message : String(err));
+    summaryEl.className = 'fail';
+    summaryEl.textContent = '汇总：' + passed + ' / ' + total + ' 通过，执行中断';
+  });
+})();
+</script>
+</body>
+</html>

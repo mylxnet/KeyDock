@@ -17,11 +17,13 @@ import (
 
 // Deps 为 api 的依赖注入项。
 type Deps struct {
-	Version string
-	Store   *store.Store
-	Now     func() time.Time       // 可注入时钟
-	Web     fs.FS                  // 后台静态文件（生产为 embed，测试可传 fstest.MapFS）
-	UserJS  func() ([]byte, error) // 生成油猴脚本内容
+	Version   string
+	Store     *store.Store
+	Now       func() time.Time       // 可注入时钟
+	Web       fs.FS                  // 后台静态文件（生产为 embed，测试可传 fstest.MapFS）
+	UserJS    func() ([]byte, error) // 生成油猴脚本内容
+	TestPages bool                   // 是否提供 /test/* 测试页（KD_TEST_PAGES=1）
+	TestFS    fs.FS                  // 测试页文件系统（仅 TestPages 为真时使用）
 }
 
 // New 构造 HTTP 处理器。
@@ -54,6 +56,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.userJS(w, r)
 	case r.URL.Path == "/keydock.meta.js":
 		h.userMeta(w, r)
+	case strings.HasPrefix(r.URL.Path, "/shared/"):
+		h.shared(w, r)
+	case strings.HasPrefix(r.URL.Path, "/test/"):
+		h.testPage(w, r)
 	case r.URL.Path == "/":
 		h.index(w, r)
 	default:
@@ -142,6 +148,88 @@ func (h *handler) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.files.ServeHTTP(w, r)
+}
+
+// sharedFiles 为允许通过 /shared/ 访问的前端模块白名单。
+var sharedFiles = map[string]bool{
+	"crypto.js": true,
+	"psl.js":    true,
+}
+
+// shared 提供后台与油猴脚本共用的前端模块（Content-Type 固定为 JavaScript）。
+func (h *handler) shared(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/shared/")
+	if !sharedFiles[name] {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "资源不存在")
+		return
+	}
+	if h.deps.Web == nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "静态文件不可用")
+		return
+	}
+	data, err := fs.ReadFile(h.deps.Web, "shared/"+name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "资源不存在")
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+// testPage 提供开发期测试页；默认关闭（KD_TEST_PAGES 未设置时返回 404）。
+func (h *handler) testPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
+		return
+	}
+	if !h.deps.TestPages || h.deps.TestFS == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "资源不存在")
+		return
+	}
+	// 测试页含内联脚本与样式，单独放宽 CSP；正式页面不受影响。
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+
+	name := strings.TrimPrefix(r.URL.Path, "/test/")
+	if name == "" || name == "." || !fs.ValidPath(name) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "测试页不存在")
+		return
+	}
+	data, err := fs.ReadFile(h.deps.TestFS, name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "测试页不存在")
+		return
+	}
+	w.Header().Set("Content-Type", contentTypeOf(name))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+// contentTypeOf 按扩展名返回测试页的 Content-Type。
+func contentTypeOf(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".html"):
+		return "text/html; charset=utf-8"
+	case strings.HasSuffix(name, ".js"):
+		return "application/javascript; charset=utf-8"
+	case strings.HasSuffix(name, ".css"):
+		return "text/css; charset=utf-8"
+	case strings.HasSuffix(name, ".json"):
+		return "application/json"
+	case strings.HasSuffix(name, ".svg"):
+		return "image/svg+xml"
+	default:
+		return "application/octet-stream"
+	}
 }
 
 func (h *handler) userJS(w http.ResponseWriter, r *http.Request) {

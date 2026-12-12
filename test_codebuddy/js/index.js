@@ -1,0 +1,10 @@
+'use strict';
+// 汇总入口：本机 Node 22 把 `node --test <目录>` 按 CommonJS 目录模块解析（index.js），
+// 不会自动扫描目录下的 *.test.js。显式 require 全部用例，保证
+// `node --test test_codebuddy/js/` 与 `node --test test_codebuddy/js/*.test.js` 结果一致。
+
+require('./t01_vectors.test.js');
+require('./t02_format.test.js');
+require('./t03_failures.test.js');
+require('./t04_recovery.test.js');
+require('./t05_psl.test.js');

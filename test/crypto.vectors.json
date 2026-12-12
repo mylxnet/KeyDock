@@ -1,0 +1,26 @@
+{
+  "generatedBy": "scripts/gen_vectors.js",
+  "note": "固定测试向量，由 Node 调用 app/web/shared/crypto.js 生成，人工不可改。hex 均为小写。",
+  "params": {
+    "saltHex": "000102030405060708090a0b0c0d0e0f",
+    "iter": 100000
+  },
+  "V1": {
+    "password": "KeyDock-Test-2026",
+    "saltHex": "000102030405060708090a0b0c0d0e0f",
+    "iter": 100000,
+    "authHex": "2b74ecd83351a2c1ae413da41bcb7197c413d13418f295be42edf1f9e6f8427d"
+  },
+  "V2": {
+    "aad": "keydock-vk",
+    "vkPlainHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "ivHex": "404142434445464748494a4b",
+    "cipherHex": "6f8a4655a09d55375a045a82d2b1541766813173e45707963a17b2edbe7996ec4d731d08b6b5008b99b5e569f4ea1492"
+  },
+  "V3": {
+    "password": "密钥坞🔑",
+    "saltHex": "000102030405060708090a0b0c0d0e0f",
+    "iter": 100000,
+    "authHex": "a154a2f4420b9bf5aff730f4432f374fc9da9cd0cca06f16d0573838a58407b9"
+  }
+}

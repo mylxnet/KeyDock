@@ -1,8 +1,8 @@
 package userscript
 
 import (
+	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -24,36 +24,37 @@ func TestRenderInvalidURL(t *testing.T) {
 	}
 }
 
-// withTempCWD 切换工作目录并在测试结束后恢复。
-func withTempCWD(t *testing.T) {
-	t.Helper()
-	old, err := os.Getwd()
+// TestRawEmbedded 校验编译期打包的脚本非空，且与源脚本一致（仅多一行生成标记）。
+func TestRawEmbedded(t *testing.T) {
+	raw := Raw()
+	if len(raw) == 0 {
+		t.Fatal("Raw() 返回空，油猴脚本未打包")
+	}
+	if !bytes.HasPrefix(raw, []byte("// ==UserScript==")) {
+		t.Fatalf("打包脚本首行应为油猴元数据块，实际: %q", firstLine(raw))
+	}
+	if !bytes.Contains(raw, []byte(VersionPlaceholder)) {
+		t.Fatal("打包脚本应保留版本占位符")
+	}
+
+	src, err := os.ReadFile("../../../userscript/probe.user.js")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("读取源脚本失败: %v", err)
 	}
-	if err := os.Chdir(t.TempDir()); err != nil {
-		t.Fatal(err)
+	// 生成标记只允许出现一次，且去掉该行后须与源文件完全相同。
+	const marker = "// 由 gen_userscript.sh 生成，勿手改"
+	if n := bytes.Count(raw, []byte(marker)); n != 1 {
+		t.Fatalf("生成标记出现 %d 次，want 1", n)
 	}
-	t.Cleanup(func() { _ = os.Chdir(old) })
+	stripped := bytes.Replace(raw, []byte(marker+"\n"), nil, 1)
+	if !bytes.Equal(stripped, src) {
+		t.Fatalf("打包脚本与源脚本内容不一致（去掉生成标记后）: len=%d vs %d", len(stripped), len(src))
+	}
 }
 
-func TestFindInCWD(t *testing.T) {
-	withTempCWD(t)
-	if err := os.MkdirAll("userscript", 0o755); err != nil {
-		t.Fatal(err)
+func firstLine(b []byte) string {
+	if i := bytes.IndexByte(b, '\n'); i >= 0 {
+		return strings.TrimSpace(string(b[:i]))
 	}
-	want := []byte("// probe")
-	if err := os.WriteFile(filepath.Join("userscript", "probe.user.js"), want, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	data, path, err := Find()
-	if err != nil {
-		t.Fatalf("Find 失败: %v", err)
-	}
-	if string(data) != string(want) {
-		t.Fatalf("Find 内容不符: %q", string(data))
-	}
-	if !strings.HasSuffix(path, filepath.Join("userscript", "probe.user.js")) {
-		t.Fatalf("Find 路径不符: %q", path)
-	}
+	return string(b)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
@@ -48,6 +49,20 @@ func run() error {
 		return err
 	}
 
+	// 数据目录必须先存在且可写：容器内挂载卷权限不足时给出明确提示（S0 验收遗留）。
+	dataDir := cfg.DataDir()
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return fmt.Errorf("数据目录不可写: %s（创建失败: %v；请执行 chown -R 10001:10001 %s）", dataDir, err, cfg.Root)
+	}
+	if err := store.CheckWritable(dataDir); err != nil {
+		return fmt.Errorf("%w；请执行 chown -R 10001:10001 %s", err, cfg.Root)
+	}
+
+	// 油猴脚本必须在编译期打包；为空说明生成/构建流程有误，直接失败而不是降级。
+	if len(userscript.Raw()) == 0 {
+		return errors.New("油猴脚本未打包：请先运行 scripts/gen_userscript.sh 并重新构建")
+	}
+
 	var logger *logx.Logger
 	reloadLogf := func(format string, a ...any) {
 		if logger == nil {
@@ -82,25 +97,27 @@ func run() error {
 	}
 	defer func() { _ = st.Close() }()
 
-	var userJS []byte
-	if raw, path, err := userscript.Find(); err != nil {
-		logger.Warnf("未找到油猴脚本模板，/keydock.user.js 将返回 500: %v", err)
-	} else {
-		userJS = userscript.Render(raw, cfg.PublicURL, version)
-		logger.Infof("油猴脚本已加载: %s（%d 字节）", path, len(userJS))
+	userJS := userscript.Render(userscript.Raw(), cfg.PublicURL, version)
+	logger.Infof("油猴脚本已打包: %d 字节", len(userJS))
+
+	// 测试页默认关闭，仅开发/验收时通过 KD_TEST_PAGES=1 打开。
+	testPages := os.Getenv("KD_TEST_PAGES") == "1"
+	var testFS fs.FS
+	if testPages {
+		testFS = locateTestPages()
+		if testFS == nil {
+			logger.Warnf("KD_TEST_PAGES=1 但未找到 test/ 目录，/test/* 将返回 404")
+		}
 	}
 
 	handler := api.New(api.Deps{
-		Version: version,
-		Store:   st,
-		Now:     time.Now,
-		Web:     web.FS,
-		UserJS: func() ([]byte, error) {
-			if userJS == nil {
-				return nil, errors.New("油猴脚本模板不可用")
-			}
-			return userJS, nil
-		},
+		Version:   version,
+		Store:     st,
+		Now:       time.Now,
+		Web:       web.FS,
+		UserJS:    func() ([]byte, error) { return userJS, nil },
+		TestPages: testPages,
+		TestFS:    testFS,
 	})
 
 	srv := &http.Server{
@@ -139,5 +156,24 @@ func run() error {
 		logger.Errorf("优雅关闭失败: %v", err)
 	}
 	logger.Infof("密钥坞已退出")
+	return nil
+}
+
+// locateTestPages 依次在运行目录、可执行文件相邻目录查找 test/ 测试页目录。
+// 测试页仅开发/验收使用，找不到时返回 nil（/test/* 返回 404）。
+func locateTestPages() fs.FS {
+	candidates := []string{"test"}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "test"),
+			filepath.Join(dir, "..", "test"),
+		)
+	}
+	for _, p := range candidates {
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			return os.DirFS(p)
+		}
+	}
 	return nil
 }
