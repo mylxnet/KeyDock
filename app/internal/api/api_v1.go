@@ -59,6 +59,10 @@ func (h *handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
+	if h.restoring.Load() {
+		writeError(w, http.StatusServiceUnavailable, "RESTORING", "正在恢复数据，请稍候")
+		return
+	}
 	if r.URL.Path == "/api/v1/status" {
 		h.status(w, r)
 		return
@@ -98,6 +102,16 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 		h.rekeyBegin(w, r)
 	case "/rekey/commit":
 		h.rekeyCommit(w, r)
+	case "/settings/backup":
+		h.backupSettings(w, r)
+	case "/fs/dirs":
+		h.fsDirs(w, r)
+	case "/fs/mkdir":
+		h.fsMkdir(w, r)
+	case "/backups":
+		h.backups(w, r)
+	case "/restore/upload":
+		h.restoreUpload(w, r)
 	default:
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
 		switch {
@@ -111,6 +125,8 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 			h.itemHistory(w, r, parts[1])
 		case len(parts) == 3 && parts[0] == "items" && parts[2] == "restore":
 			h.itemRestore(w, r, parts[1])
+		case len(parts) >= 2 && parts[0] == "backups":
+			h.backupSubroute(w, r, parts[1:])
 		default:
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 		}

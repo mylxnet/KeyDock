@@ -18,6 +18,7 @@ import (
 
 	"keydock/internal/api"
 	"keydock/internal/auth"
+	"keydock/internal/backup"
 	"keydock/internal/config"
 	"keydock/internal/logx"
 	"keydock/internal/store"
@@ -117,6 +118,14 @@ func run() error {
 	userJS := userscript.Render(userscript.Raw(), cfg.PublicURL, version)
 	logger.Infof("油猴脚本已打包: %d 字节", len(userJS))
 
+	// 备份服务：调度时区取 cfg.TZ（默认 Asia/Shanghai），由 main 启动调度器。
+	bk := backup.New(st, cfg.Root, time.Now, logger)
+	if loc, err := time.LoadLocation(cfg.TZ); err == nil {
+		bk.SetLocation(loc)
+	} else {
+		logger.Warnf("加载时区 %s 失败: %v，备份调度使用本地时区", cfg.TZ, err)
+	}
+
 	// 测试页默认关闭，仅开发/验收时通过 KD_TEST_PAGES=1 打开。
 	testPages := cfg.TestPages
 	var testFS fs.FS
@@ -138,6 +147,7 @@ func run() error {
 		Auth:      auth.New(st, auth.Config{Now: time.Now}),
 		Logger:    logger,
 		Root:      cfg.Root,
+		Backup:    bk,
 	})
 
 	srv := &http.Server{
@@ -153,6 +163,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go reloader.Start(ctx)
+	go bk.StartScheduler(ctx)
 
 	errCh := make(chan error, 1)
 	go func() {

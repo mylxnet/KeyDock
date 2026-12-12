@@ -55,8 +55,11 @@ func CheckWritable(dir string) error {
 	return nil
 }
 
+// CurrentSchemaVersion 为当前程序支持的 schema 版本（恢复备份时用于版本校验）。
+const CurrentSchemaVersion = 2
+
 // schemaVersion 为当前阶段使用的 schema 版本。
-const schemaVersion = 2
+const schemaVersion = CurrentSchemaVersion
 
 // Options 为 OpenWith 的可注入项。
 type Options struct {
@@ -179,6 +182,26 @@ func OpenWith(path string, opt Options) (*Store, error) {
 		return nil, fmt.Errorf("store: 创建数据库目录失败: %w", err)
 	}
 
+	db, err := openRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(db, now); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	st := &Store{db: db, path: path, now: now}
+	// 迁移后逐表核对列名；结构不符时拒绝启动，避免带着错误结构运行（D-2a-AQ1）。
+	if err := st.VerifySchema(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// openRaw 打开 SQLite 文件并完成完整性检查与基础 PRAGMA 设置（不执行迁移）。
+func openRaw(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("store: 打开数据库失败: %w", err)
@@ -212,19 +235,7 @@ func OpenWith(path string, opt Options) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: 设置 busy_timeout 失败: %w", err)
 	}
-
-	if err := migrate(db, now); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-
-	st := &Store{db: db, path: path, now: now}
-	// 迁移后逐表核对列名；结构不符时拒绝启动，避免带着错误结构运行（D-2a-AQ1）。
-	if err := st.VerifySchema(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return st, nil
+	return db, nil
 }
 
 // migrate 在一个事务内执行到当前 schema 版本的迁移，可重复执行。

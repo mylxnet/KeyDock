@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"keydock/internal/auth"
+	"keydock/internal/backup"
 	"keydock/internal/logx"
 	"keydock/internal/store"
 )
@@ -30,6 +32,7 @@ type Deps struct {
 	Auth      *auth.Service          // 认证服务；nil 时按 Store+Now 自动创建
 	Logger    *logx.Logger           // 可选：API 访问日志（不含请求体与敏感头）
 	Root      string                 // KD_ROOT，用于 rekey 的 pre_change 备份目录
+	Backup    *backup.Service        // 备份服务；nil 时按 Store+Root+Now 自动创建
 }
 
 // New 构造 HTTP 处理器。
@@ -39,6 +42,13 @@ func New(d Deps) http.Handler {
 	}
 	if d.Auth == nil && d.Store != nil {
 		d.Auth = auth.New(d.Store, auth.Config{Now: d.Now})
+	}
+	if d.Backup == nil && d.Store != nil {
+		var lg backup.Logger
+		if d.Logger != nil {
+			lg = d.Logger
+		}
+		d.Backup = backup.New(d.Store, d.Root, d.Now, lg)
 	}
 	h := &handler{deps: d}
 	if d.Web != nil {
@@ -54,6 +64,9 @@ type handler struct {
 	// rekey 状态保存在内存：同一时刻只允许一个未过期的 rekeyId。
 	rekeyMu sync.Mutex
 	rekey   *rekeyState
+
+	// restoring 表示正在恢复数据库；为真时其他 /api/v1/* 请求返回 503。
+	restoring atomic.Bool
 }
 
 // ServeHTTP 统一设置安全头后分发路由。

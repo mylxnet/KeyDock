@@ -5,15 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"keydock/internal/auth"
+	"keydock/internal/backup"
 	"keydock/internal/store"
 	kdsync "keydock/internal/sync"
 )
@@ -580,7 +578,6 @@ type rekeyState struct {
 	id           string
 	expiresAt    int64
 	vaultVersion int
-	backupFile   string
 	items        map[string]bool
 	history      map[int64]bool
 	groups       map[string]bool
@@ -694,25 +691,11 @@ func (h *handler) rekeyBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先做数据库快照：pre_change 备份。
+	// 先做数据库快照：pre_change 备份（由备份服务统一生成并记录）。
 	now := h.deps.Now()
-	dir := h.backupDir()
-	backupPath, backupName, err := uniqueBackupPath(dir, now)
+	backupName, err := h.deps.Backup.Run(backup.KindPreChange)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "生成备份文件名失败")
-		return
-	}
-	if err := h.deps.Store.BackupTo(backupPath); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "生成 pre_change 备份失败")
-		return
-	}
-	fi, err := os.Stat(backupPath)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "读取备份文件失败")
-		return
-	}
-	if err := h.deps.Store.AddBackup(backupName, "pre_change", fi.Size(), now.UnixMilli()); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "写入备份记录失败")
 		return
 	}
 
@@ -746,7 +729,6 @@ func (h *handler) rekeyBegin(w http.ResponseWriter, r *http.Request) {
 		id:           rekeyID,
 		expiresAt:    now.UnixMilli() + rekeyTTL,
 		vaultVersion: v.VaultVersion,
-		backupFile:   backupName,
 		items:        make(map[string]bool, len(items)),
 		history:      make(map[int64]bool, len(history)),
 		groups:       make(map[string]bool, len(groups)),
@@ -907,10 +889,8 @@ func (h *handler) rekeyCommit(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:    v.CreatedAt,
 	}
 
-	changes := store.RekeyChanges{
-		BackupFile: st.backupFile,
-		BackupAt:   h.deps.Now().UnixMilli(),
-	}
+	// pre_change 备份及记录已由 backup.Run 在 begin 阶段完成，commit 不再重复写入。
+	changes := store.RekeyChanges{}
 	for _, it := range req.Items {
 		changes.Items = append(changes.Items, store.RekeyItemChange{ID: it.ID, Cipher: it.Cipher})
 	}
@@ -922,11 +902,6 @@ func (h *handler) rekeyCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, n := range req.NeverSave {
 		changes.NeverSave = append(changes.NeverSave, store.RekeyNeverSaveChange{ID: n.ID, Cipher: n.Cipher})
-	}
-	if backupPath := filepath.Join(h.backupDir(), st.backupFile); backupPath != "" {
-		if fi, err := os.Stat(backupPath); err == nil {
-			changes.BackupSize = fi.Size()
-		}
 	}
 
 	token, expiresAt, err := h.deps.Auth.Rekey(newVault, changes, deviceID)
@@ -1013,33 +988,6 @@ func compareHistorySets(expected map[int64]bool, got []rekeyHistoryInput) (missi
 	return missing, extra
 }
 
-// backupDir 返回 pre_change 备份目录：<KD_ROOT>/backup；未注入 Root 时使用系统临时目录。
-func (h *handler) backupDir() string {
-	if strings.TrimSpace(h.deps.Root) != "" {
-		return filepath.Join(h.deps.Root, "backup")
-	}
-	return filepath.Join(os.TempDir(), "keydock-backup")
-}
-
-// uniqueBackupPath 生成 keydock-pre_change-YYYYMMDD-HHMMSS.db，重名时追加 -1、-2……
-func uniqueBackupPath(dir string, now time.Time) (path, name string, err error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", "", err
-	}
-	base := "keydock-pre_change-" + now.Format("20060102-150405")
-	for i := 0; i < 1000; i++ {
-		candidate := base + ".db"
-		if i > 0 {
-			candidate = fmt.Sprintf("%s-%d.db", base, i)
-		}
-		full := filepath.Join(dir, candidate)
-		if _, statErr := os.Stat(full); os.IsNotExist(statErr) {
-			return full, candidate, nil
-		}
-	}
-	return "", "", errors.New("同名备份文件过多")
-}
-
 // randomRekeyID 生成 22 位 Base64URL 随机 rekeyId（16 字节）。
 func randomRekeyID() (string, error) {
 	b, err := randomBytes(16)
@@ -1050,7 +998,12 @@ func randomRekeyID() (string, error) {
 }
 
 // authenticateWithDevice 要求同时带合法的 X-KD-Device 与有效 Bearer 令牌。
+// 先判断令牌缺失（401），再校验设备头格式（400），与通用认证语义一致。
 func (h *handler) authenticateWithDevice(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if bearerToken(r) == "" || h.deps.Auth == nil {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未授权")
+		return "", false
+	}
 	if _, ok := h.requireDevice(w, r); !ok {
 		return "", false
 	}
