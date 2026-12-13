@@ -15,3 +15,7 @@ require('./s3_static.test.js');
 // 阶段 4a
 require('./s4a_csv.test.js');
 require('./s4a_static.test.js');
+// 阶段 4b
+require('./s4b_static.test.js');
+require('./s4b_rawbody.test.js');
+require('./s4b_e2e.test.js');

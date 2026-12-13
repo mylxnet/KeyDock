@@ -28,6 +28,15 @@
   var Csv = root.KDCsv;
   // 导入页状态：fname + KDCsv.parse 返回的 rows；离开页面后保留，取消/完成后清空。
   var imp = { fname: '', rows: [] };
+  // 设备页缓存；_unlockCount 为前端额外拉取的解锁记录数。
+  var devList = null;
+  // 设置页缓存：备份设置、当前选择的备份目录、备份列表、目录选择器状态。
+  var bkCfg = null;
+  var bkDir = '';
+  var bkList = [];
+  var dirState = null;
+  // 修改主密码时旧密码错误会返回 401，临时屏蔽全局登出，让表单显示错误。
+  var suppressUnauthorized = false;
 
   var state = {
     page: 'items',
@@ -121,6 +130,7 @@
   }
 
   function onUnauthorized() {
+    if (suppressUnauthorized) return;
     if (vault.state !== 'unlocked') return;
     vault.lock();
     state.unlockMessage = '登录已失效，请重新解锁';
@@ -137,6 +147,7 @@
       state.lastSyncAt = Date.now();
       updateSyncText();
       if (state.page === 'items' && vault.state === 'unlocked') refreshItems();
+      else if (state.page === 'devices' && vault.state === 'unlocked') loadDevices();
       else if (state.page === 'settings' && vault.state === 'unlocked') renderSettingsPage($('#main'));
     } catch (e) {
       if (e && e.code === 'NETWORK') setSyncStatus(true, '无法连接服务端');
@@ -197,6 +208,7 @@
       return;
     }
     if (state.page === 'items') renderItemsPage(main);
+    else if (state.page === 'devices') renderDevicesPage(main);
     else if (state.page === 'settings') renderSettingsPage(main);
     else if (state.page === 'import') renderImportPage(main);
     else renderPlaceholderPage(main, '设备');
@@ -1137,48 +1149,896 @@
     $$('#impA input, #impA button').forEach(function (el) { el.disabled = false; });
   }
 
+  // ---------- 设备页 ----------
+
+  var UNLOCK_RESULT = { ok: '成功', fail: '失败', offline: '离线解锁（已补传）' };
+
+  function renderDevicesPage(main) {
+    main.innerHTML = '<div class="page"><h2>设备</h2><div class="sec">' +
+      '<div class="list" id="devlist"></div>' +
+      '<div class="row" id="devfoot"><span class="note" id="devnote">删除设备会同时让它退出登录</span>' +
+      '<button class="btn dan" id="revokeAll" type="button">退出所有设备</button></div>' +
+      '</div></div>';
+
+    setStyle($('#devlist'), { marginBottom: '12px', maxHeight: 'none' });
+    setStyle($('#devnote'), { flex: '1' });
+    $('#revokeAll').addEventListener('click', revokeAllDevices);
+
+    if (devList) renderDeviceList();
+    else $('#devlist').innerHTML = '<div class="empty">读取设备…</div>';
+    loadDevices();
+  }
+
+  async function loadDevices() {
+    if (vault.state !== 'unlocked') return;
+    try {
+      var list = await api.call('GET', '/devices');
+      list = list || [];
+      // 服务端设备列表不含解锁记录数，这里逐台并行获取（最多 100 条/台）。
+      var counts = await Promise.all(list.map(function (d) {
+        return api.call('GET', '/devices/' + encodeURIComponent(d.id) + '/unlocks')
+          .then(function (logs) { return (logs || []).length; })
+          .catch(function () { return 0; });
+      }));
+      for (var i = 0; i < list.length; i++) list[i]._unlockCount = counts[i];
+      devList = list;
+      if (state.page === 'devices') renderDeviceList();
+    } catch (e) {
+      if (e && e.code === 'UNAUTHORIZED') return;
+      var el = $('#devlist');
+      if (el && state.page === 'devices') {
+        el.innerHTML = '<div class="empty">' + esc(errorMessage(e)) + '</div>';
+      }
+    }
+  }
+
+  function renderDeviceList() {
+    var el = $('#devlist');
+    if (!el) return;
+    var list = devList || [];
+    if (!list.length) {
+      el.innerHTML = '<div class="empty">没有设备</div>';
+      return;
+    }
+    el.innerHTML = list.map(function (d, idx) {
+      var bad = (d.failCount || 0) > 0;
+      return '<div class="it' + (bad ? ' bad' : '') + '">' +
+        '<span class="grow"><b class="devname">' + esc(d.name || '未命名设备') + '</b>' +
+        (bad ? ' <span class="r-fail devfail">' + d.failCount + ' 次解锁失败</span>' : '') +
+        '<br><span class="note mono">首次 ' + esc(formatTime(d.firstAt)) + ' · 最近 ' +
+        esc(formatTime(d.lastAt)) + ' · ' + esc(d.lastIp || '—') + '</span></span>' +
+        '<span class="kind ' + (d.loggedIn ? 'manual' : '') + '">' +
+        (d.loggedIn ? '保持登录' : '已退出') + '</span>' +
+        '<button class="btn sm" type="button" data-devlogs="' + idx + '">解锁记录（' +
+        (d._unlockCount || 0) + '）</button>' +
+        '<button class="btn sm" type="button" data-devrename="' + idx + '">改名</button>' +
+        '<button class="btn sm dan" type="button" data-devdel="' + idx + '">删除</button></div>';
+    }).join('');
+
+    $$('.devname', el).forEach(function (b) { setStyle(b, { fontWeight: '500' }); });
+    $$('.devfail', el).forEach(function (s) { setStyle(s, { fontSize: '12px' }); });
+    $$('[data-devlogs]', el).forEach(function (b) {
+      b.addEventListener('click', function () { openUnlockLogs(Number(b.getAttribute('data-devlogs'))); });
+    });
+    $$('[data-devrename]', el).forEach(function (b) {
+      b.addEventListener('click', function () { openDeviceRename(Number(b.getAttribute('data-devrename'))); });
+    });
+    $$('[data-devdel]', el).forEach(function (b) {
+      b.addEventListener('click', function () { deleteDevice(Number(b.getAttribute('data-devdel'))); });
+    });
+  }
+
+  function openDeviceRename(idx) {
+    var d = devList && devList[idx];
+    if (!d) return;
+    var dlg = UI.modal(
+      UI.dialogHeader('设备改名') +
+      '<div class="bd"><div class="fld"><label>名称</label>' +
+      '<input type="text" id="dn" maxlength="30" value="' + esc(d.name || '') + '">' +
+      '<div class="err" id="dne"></div></div></div>' +
+      '<footer><button class="btn" type="button" data-cancel="1">取消</button>' +
+      '<button class="btn pri" id="dnok" type="button">保存</button></footer>', 'w400');
+
+    $$('[data-x],[data-cancel]', dlg).forEach(function (b) { b.addEventListener('click', UI.closeModal); });
+    $('#dn').focus();
+    $('#dnok').addEventListener('click', async function () {
+      var name = $('#dn').value.trim();
+      if (!name) { $('#dne').textContent = '请输入名称'; return; }
+      setBusy(true);
+      try {
+        await api.call('PATCH', '/devices/' + encodeURIComponent(d.id), { name: name });
+        UI.closeModal();
+        setBusy(false);
+        toast('设备名称已保存');
+        await loadDevices();
+      } catch (e) {
+        setBusy(false);
+        var dne = $('#dne');
+        if (dne) dne.textContent = errorMessage(e);
+      }
+    });
+  }
+
+  function deleteDevice(idx) {
+    var d = devList && devList[idx];
+    if (!d) return;
+    var count = d._unlockCount || 0;
+    UI.confirmDialog('删除设备',
+      '删除「' + esc(d.name || '未命名设备') + '」及其 ' + count +
+      ' 条解锁记录？这台设备会立即退出登录，下次使用要重新输入主密码，并作为新设备出现。',
+      '删除', async function () {
+        setBusy(true);
+        try {
+          await api.call('DELETE', '/devices/' + encodeURIComponent(d.id));
+          setBusy(false);
+          toast('已删除，该设备已退出登录');
+          if (d.id === deviceId) {
+            // 删除当前设备后令牌失效，走既有登出路径回到解锁页。
+            onUnauthorized();
+            return;
+          }
+          await loadDevices();
+        } catch (e) {
+          setBusy(false);
+          toast(errorMessage(e));
+        }
+      }, true);
+  }
+
+  function openUnlockLogs(idx) {
+    var d = devList && devList[idx];
+    if (!d) return;
+    var dlg = UI.modal(
+      UI.dialogHeader('解锁记录 · ' + (d.name || '未命名设备')) +
+      '<div class="bd"><div class="list" id="lgl"></div>' +
+      '<div class="note" id="lgnote">每输入一次主密码记一条，每台设备保留最近 100 条。</div></div>' +
+      '<footer><button class="btn" type="button" data-cancel="1">关闭</button></footer>');
+
+    setStyle($('#lgl'), { maxHeight: '360px' });
+    setStyle($('#lgnote'), { marginTop: '8px' });
+    $$('[data-x],[data-cancel]', dlg).forEach(function (b) { b.addEventListener('click', UI.closeModal); });
+
+    function refreshLogs() {
+      var box = $('#lgl');
+      if (!box) return;
+      box.innerHTML = '<div class="empty">读取解锁记录…</div>';
+      api.call('GET', '/devices/' + encodeURIComponent(d.id) + '/unlocks').then(function (logs) {
+        logs = logs || [];
+        var list = $('#lgl');
+        if (!list) return;
+        if (!logs.length) {
+          list.innerHTML = '<div class="empty">没有记录</div>';
+          return;
+        }
+        list.innerHTML = logs.map(function (l) {
+          var cls = l.result === 'fail' ? 'r-fail' : (l.result === 'offline' ? 'mut' : '');
+          return '<div class="it"><span class="mono mut nowrap ll-time">' + esc(formatTime(l.at)) + '</span>' +
+            '<span class="grow mono">' + esc(l.ip || '—') + '</span>' +
+            '<span class="' + cls + ' ll-res">' + esc(UNLOCK_RESULT[l.result] || l.result) + '</span>' +
+            '<button class="btn sm dan" type="button" data-uldel="' + l.id + '">删除</button></div>';
+        }).join('');
+        $$('.ll-time', list).forEach(function (s) { setStyle(s, { fontSize: '12px', width: '130px' }); });
+        $$('.ll-res', list).forEach(function (s) { setStyle(s, { fontSize: '12px' }); });
+        $$('[data-uldel]', list).forEach(function (b) {
+          b.addEventListener('click', async function () {
+            b.disabled = true;
+            try {
+              await api.call('DELETE', '/unlocks/' + encodeURIComponent(b.getAttribute('data-uldel')));
+              toast('已删除记录');
+              refreshLogs();
+              await loadDevices();
+            } catch (e) {
+              b.disabled = false;
+              toast(errorMessage(e));
+            }
+          });
+        });
+      }).catch(function (e) {
+        var list = $('#lgl');
+        if (list) list.innerHTML = '<div class="empty">' + esc(errorMessage(e)) + '</div>';
+      });
+    }
+
+    refreshLogs();
+  }
+
+  function revokeAllDevices() {
+    UI.confirmDialog('退出所有设备',
+      '所有电脑都要重新输入主密码才能使用。',
+      '全部退出', async function () {
+        setBusy(true);
+        try {
+          await api.call('POST', '/sessions/revoke-all');
+          setBusy(false);
+          vault.lock();
+          state.unlockMessage = '';
+          state.lastSyncAt = 0;
+          render();
+          toast('已退出所有设备');
+        } catch (e) {
+          setBusy(false);
+          toast(errorMessage(e));
+        }
+      }, true);
+  }
+
   // ---------- 设置页与占位页 ----------
 
+  var BACKUP_KIND = { auto: '自动', manual: '手动', pre_restore: '恢复前', pre_change: '改主密码前' };
+
   function renderSettingsPage(main) {
+    var weekdayOpts = ['一', '二', '三', '四', '五', '六', '日'].map(function (d, i) {
+      return '<option value="' + (i + 1) + '">星期' + d + '</option>';
+    }).join('');
+    var monthdayOpts = '';
+    for (var d = 1; d <= 28; d++) monthdayOpts += '<option value="' + d + '">' + d + ' 日</option>';
+
     main.innerHTML = '<div class="page"><h2>设置</h2>' +
-      '<div class="sec"><h3>备份</h3><div class="note">将在后续版本提供</div></div>' +
-      '<div class="sec"><h3>永不保存的网站</h3><div class="note">将在后续版本提供</div></div>' +
+      '<div class="sec"><h3>备份</h3><div class="grid2">' +
+      '<label>自动备份</label><div class="row">' +
+      '<select id="bf"><option value="off">关闭</option><option value="day">每天</option>' +
+      '<option value="week">每周</option><option value="month">每月</option></select>' +
+      '<select id="bwd" class="hide">' + weekdayOpts + '</select>' +
+      '<select id="bmd" class="hide">' + monthdayOpts + '</select>' +
+      '<input type="time" id="bt">' +
+      '</div>' +
+      '<label>保留份数</label><div class="row"><input type="number" id="bk" min="1" max="365">' +
+      '<span class="note">只清理自动备份；手动备份不会自动删除</span>' +
+      '<span class="err" id="bke"></span></div>' +
+      '<label>备份目录</label><div class="row"><span class="mono" id="bdir">/kd/</span>' +
+      '<button class="btn sm" id="bdirBtn" type="button">更改</button></div>' +
+      '<label></label><div class="row"><button class="btn pri" id="bsave" type="button">保存设置</button>' +
+      '<span class="note" id="bnext"></span><span class="r-fail" id="blerr"></span></div>' +
+      '</div>' +
+      '<div class="row" id="bkHead"><b id="bkTitle">备份列表</b><span class="sp"></span>' +
+      '<button class="btn sm" id="bnow" type="button">立即备份</button>' +
+      '<button class="btn sm" id="bfromfile" type="button">从文件恢复</button>' +
+      '<input type="file" id="rf" accept=".db" class="hide"></div>' +
+      '<div class="list" id="blist"></div></div>' +
+      '<div class="sec"><h3>永不保存的网站</h3><div class="list" id="nlist"></div></div>' +
       '<div class="sec"><h3>已删除</h3><div class="list" id="dlist"></div>' +
       '<div class="note">删除满 90 天后彻底清除。</div></div>' +
-      '<div class="sec"><h3>修改主密码</h3><div class="note">将在后续版本提供</div></div>' +
+      '<div class="sec"><h3>修改主密码</h3><div class="grid2" id="cpwGrid">' +
+      '<label>当前主密码</label><input type="password" id="c0">' +
+      '<label>新主密码</label><div><input type="password" id="c1" class="wide">' +
+      '<div class="meter" id="cmeter"><i id="cmt"></i></div></div>' +
+      '<label>再次输入</label><input type="password" id="c2">' +
+      '<label></label><div><div class="err" id="ce"></div>' +
+      '<button class="btn pri" id="cok" type="button" disabled>修改并重新加密</button></div>' +
+      '</div><div id="crun" class="hide"><div class="prog"><i id="cpg"></i></div>' +
+      '<div class="log" id="clg"></div></div></div>' +
       '<div class="sec"><h3>关于</h3><div class="grid2">' +
       '<label>版本</label><span>v' + esc(statusInfo.version || '…') + ' by Mr lin</span>' +
-      '<label>油猴脚本</label><span class="mono">' + esc(root.location.origin + '/keydock.user.js') + '</span>' +
+      '<label>油猴脚本</label><span><a class="lnk" href="/keydock.user.js">' +
+      esc(root.location.origin + '/keydock.user.js') + '</a></span>' +
       '<label>数据目录</label><span class="mono">/kd/data/keydock.db</span>' +
       '</div></div></div>';
 
-    var list = vault.deleted();
-    var el = $('#dlist');
+    setStyle($('#bke'), { color: 'var(--k-danger)', fontSize: '12px' });
+    setStyle($('#blerr'), { fontSize: '12px' });
+    setStyle($('#bk'), { width: '90px' });
+    setStyle($('#bkHead'), { margin: '18px 0 10px' });
+    setStyle($('#bkTitle'), { fontSize: '13px' });
+    setStyle($('#blist'), { marginTop: '10px' });
+    setStyle($('#cpwGrid'), { maxWidth: '520px' });
+    setStyle($('#cmeter'), { marginTop: '4px' });
+    setStyle($('#ce'), { color: 'var(--k-danger)', fontSize: '12px', minHeight: '18px' });
+    setStyle($('#crun'), { marginTop: '12px' });
+
+    $('#bf').addEventListener('change', applyBackupFreqUI);
+    ['bwd', 'bmd', 'bt'].forEach(function (id) {
+      var el = $('#' + id);
+      if (el) el.addEventListener('change', renderNextBackup);
+    });
+    $('#bk').addEventListener('input', validateKeepInput);
+    $('#bsave').addEventListener('click', saveBackupSettings);
+    $('#bdirBtn').addEventListener('click', openDirDialog);
+    $('#bnow').addEventListener('click', backupNow);
+    $('#bfromfile').addEventListener('click', function () { $('#rf').click(); });
+    $('#rf').addEventListener('change', onRestoreFilePicked);
+
+    renderNeverList();
+    renderDeletedList();
+    bindChangePassword();
+    if (bkCfg) applyBackupCfg(bkCfg);
+    loadBackupSettings();
+    loadBackups();
+  }
+
+  function loadBackupSettings() {
+    if (vault.state !== 'unlocked') return;
+    api.call('GET', '/settings/backup').then(function (cfg) {
+      if (!cfg || state.page !== 'settings') return;
+      bkCfg = cfg;
+      applyBackupCfg(cfg);
+    }).catch(function (e) {
+      var next = $('#bnext');
+      if (next) next.textContent = '读取备份设置失败：' + errorMessage(e);
+    });
+  }
+
+  function applyBackupCfg(cfg) {
+    if (!cfg) return;
+    var bf = $('#bf');
+    if (!bf) return;
+    bkDir = cfg.dir || '';
+    bf.value = cfg.freq || 'day';
+    $('#bwd').value = String(cfg.weekday || 1);
+    $('#bmd').value = String(cfg.monthday || 1);
+    $('#bt').value = cfg.time || '03:00';
+    $('#bk').value = String(cfg.keep === undefined || cfg.keep === null ? 30 : cfg.keep);
+    $('#bdir').textContent = '/kd/' + bkDir;
+    applyBackupFreqUI();
+  }
+
+  function applyBackupFreqUI() {
+    var bf = $('#bf');
+    if (!bf) return;
+    var f = bf.value;
+    $('#bwd').classList.toggle('hide', f !== 'week');
+    $('#bmd').classList.toggle('hide', f !== 'month');
+    $('#bt').classList.toggle('hide', f === 'off');
+    $('#bk').disabled = f === 'off';
+    renderNextBackup();
+  }
+
+  function renderNextBackup() {
+    var next = $('#bnext');
+    if (!next) return;
+    var freq = $('#bf') ? $('#bf').value : 'day';
+    if (freq === 'off') {
+      next.textContent = '自动备份已关闭';
+    } else if (bkCfg && bkCfg.nextAt) {
+      next.textContent = '下次备份：' + formatTime(bkCfg.nextAt);
+    } else {
+      next.textContent = '下次备份：—';
+    }
+    var err = $('#blerr');
+    if (err) err.textContent = (bkCfg && bkCfg.lastError) ? '上次备份失败：' + bkCfg.lastError : '';
+  }
+
+  function validateKeepInput() {
+    var el = $('#bk');
+    var box = $('#bke');
+    if (!el || !box) return true;
+    var v = Number(el.value);
+    var ok = isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 365;
+    box.textContent = ok ? '' : '范围 1–365';
+    return ok;
+  }
+
+  async function saveBackupSettings() {
+    if (state.busy) return;
+    if (!bkCfg) {
+      var be = $('#bke');
+      if (be) be.textContent = '正在读取备份设置，请稍候';
+      return;
+    }
+    if (!validateKeepInput()) return;
+    var payload = {
+      freq: $('#bf').value,
+      weekday: Number($('#bwd').value),
+      monthday: Number($('#bmd').value),
+      time: $('#bt').value,
+      keep: Number($('#bk').value),
+      dir: bkDir
+    };
+    setBusy(true);
+    try {
+      var cfg = await api.call('PUT', '/settings/backup', payload);
+      if (cfg) {
+        bkCfg = cfg;
+        applyBackupCfg(cfg);
+      }
+      toast('备份设置已保存');
+    } catch (e) {
+      var box = $('#bke');
+      if (box) box.textContent = errorMessage(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // ----- 备份目录选择器 -----
+
+  function openDirDialog() {
+    dirState = { path: bkDir || '', sel: bkDir || '', data: null };
+    var dlg = UI.modal(
+      UI.dialogHeader('选择备份目录') +
+      '<div class="bd"><div class="note" id="dnote">只能选择挂载根目录 /kd 下的子目录。</div>' +
+      '<div class="list dirs" id="dl"></div>' +
+      '<div class="row" id="ndRow"><input type="text" id="nd" placeholder="新目录名，如 backup/2027">' +
+      '<button class="btn sm" id="ndb" type="button">新建</button></div>' +
+      '<div class="err" id="nde"></div></div>' +
+      '<footer><button class="btn" type="button" data-cancel="1">取消</button>' +
+      '<button class="btn pri" id="dok" type="button">使用此目录</button></footer>', 'w440');
+
+    setStyle($('#dnote'), { marginBottom: '8px' });
+    setStyle($('#ndRow'), { marginTop: '12px' });
+    setStyle($('#nd'), { flex: '1' });
+    setStyle($('#nde'), { color: 'var(--k-danger)', fontSize: '12px', minHeight: '18px', marginTop: '4px' });
+    $$('[data-x],[data-cancel]', dlg).forEach(function (b) {
+      b.addEventListener('click', function () { dirState = null; UI.closeModal(); });
+    });
+    $('#ndb').addEventListener('click', createDir);
+    $('#dok').addEventListener('click', useSelectedDir);
+    loadDir(dirState.path);
+  }
+
+  function loadDir(path) {
+    var dl = $('#dl');
+    if (dl) dl.innerHTML = '<div class="empty">读取目录…</div>';
+    var query = path ? '?path=' + encodeURIComponent(path) : '';
+    api.call('GET', '/fs/dirs' + query).then(function (res) {
+      if (!dirState) return;
+      dirState.path = (res && typeof res.path === 'string') ? res.path : '';
+      dirState.data = res || { parent: '', dirs: [] };
+      renderDirList();
+    }).catch(function (e) {
+      var box = $('#dl');
+      if (box) box.innerHTML = '<div class="empty">' + esc(errorMessage(e)) + '</div>';
+    });
+  }
+
+  function renderDirList() {
+    var dl = $('#dl');
+    var st = dirState;
+    if (!dl || !st) return;
+    var html = '';
+    if (st.path) {
+      html += '<div class="it" data-parent="' + esc((st.data && st.data.parent) || '') + '">' +
+        '<span class="grow mono">返回上级</span></div>';
+    }
+    var dirs = (st.data && st.data.dirs) || [];
+    if (!dirs.length) {
+      html += '<div class="empty">没有子目录</div>';
+    } else {
+      html += dirs.map(function (d) {
+        return '<div class="it' + (st.sel === d.path ? ' on' : '') + '" data-dir="' + esc(d.path) +
+          '" data-writable="' + (d.writable ? '1' : '0') + '">' +
+          '<span class="grow mono">/kd/' + esc(d.path) + '</span>' +
+          (d.path === 'data' ? '<span class="note">数据库所在目录</span>' : '') +
+          (!d.writable && d.path !== 'data' ? '<span class="note">不可写</span>' : '') +
+          '</div>';
+      }).join('');
+    }
+    dl.innerHTML = html;
+
+    $$('[data-parent]', dl).forEach(function (row) {
+      row.addEventListener('click', function () {
+        if (!dirState) return;
+        dirState.sel = row.getAttribute('data-parent') || '';
+        loadDir(dirState.sel);
+      });
+    });
+    $$('[data-dir]', dl).forEach(function (row) {
+      // 单击选中并进入该目录；「返回上级」回到上一层并选中上层。
+      row.addEventListener('click', function () {
+        if (row.getAttribute('data-writable') !== '1') { toast('目录不可写'); return; }
+        if (!dirState) return;
+        dirState.sel = row.getAttribute('data-dir');
+        loadDir(dirState.sel);
+      });
+    });
+    var dok = $('#dok');
+    if (dok) dok.disabled = !st.sel || st.sel === 'data';
+  }
+
+  async function createDir() {
+    if (!dirState) return;
+    var input = $('#nd');
+    var errBox = $('#nde');
+    var v = input.value.trim().replace(/^\/+|\/+$/g, '');
+    if (!v || /(^|\/)\.\.(\/|$)/.test(v) || /[\\:*?"<>|]/.test(v)) {
+      errBox.textContent = '目录名无效，不能包含 .. 或特殊字符';
+      return;
+    }
+    var target = dirState.path ? dirState.path + '/' + v : v;
+    errBox.textContent = '';
+    var btn = $('#ndb');
+    if (btn) btn.disabled = true;
+    try {
+      await api.call('POST', '/fs/mkdir', { path: target });
+      if (!dirState) return;
+      dirState.sel = target;
+      input.value = '';
+      toast('目录已创建');
+      loadDir(dirState.path);
+    } catch (e) {
+      if (e && (e.code === 'EXISTS' || e.code === 'CONFLICT')) errBox.textContent = '目录已存在';
+      else if (e && e.code === 'PATH_DENIED') errBox.textContent = '目录名无效';
+      else errBox.textContent = errorMessage(e);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function useSelectedDir() {
+    if (!dirState || !dirState.sel) return;
+    if (dirState.sel === 'data') { toast('不能选择数据库所在目录'); return; }
+    bkDir = dirState.sel;
+    var el = $('#bdir');
+    if (el) el.textContent = '/kd/' + bkDir;
+    dirState = null;
+    UI.closeModal();
+    toast('已选择 /kd/' + bkDir + '，保存设置后生效');
+  }
+
+  // ----- 备份列表 -----
+
+  async function loadBackups() {
+    if (vault.state !== 'unlocked') return;
+    try {
+      var list = await api.call('GET', '/backups');
+      bkList = list || [];
+      if (state.page === 'settings') renderBackupList();
+    } catch (e) {
+      if (e && e.code === 'UNAUTHORIZED') return;
+      var el = $('#blist');
+      if (el && state.page === 'settings') {
+        el.innerHTML = '<div class="empty">' + esc(errorMessage(e)) + '</div>';
+      }
+    }
+  }
+
+  function formatSize(n) {
+    n = Number(n);
+    if (!isFinite(n) || n < 0) return '—';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function renderBackupList() {
+    var el = $('#blist');
+    if (!el) return;
+    var list = bkList.slice().sort(function (a, b) {
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    if (!list.length) {
+      el.innerHTML = '<div class="empty">没有备份</div>';
+      return;
+    }
+    el.innerHTML = list.map(function (b) {
+      var name = b.name || b.file || '';
+      return '<div class="it">' +
+        '<span class="kind ' + (b.kind === 'manual' ? 'manual' : '') + '">' +
+        esc(BACKUP_KIND[b.kind] || b.kind) + '</span>' +
+        '<span class="grow mono" title="' + esc(name) + '">' + esc(formatTime(b.createdAt)) + '</span>' +
+        '<span class="mut bsize">' + esc(formatSize(b.size)) + '</span>' +
+        '<button class="btn sm" type="button" data-bdl="' + esc(name) + '">导出</button>' +
+        '<button class="btn sm" type="button" data-brs="' + esc(name) + '">恢复</button>' +
+        (b.kind !== 'auto'
+          ? '<button class="btn sm dan" type="button" data-bdel="' + esc(name) + '">删除</button>'
+          : '<span class="ph"></span>') +
+        '</div>';
+    }).join('');
+
+    $$('.bsize', el).forEach(function (s) { setStyle(s, { fontSize: '12px', width: '60px', textAlign: 'right' }); });
+    $$('.ph', el).forEach(function (s) { setStyle(s, { width: '50px' }); });
+    $$('[data-bdl]', el).forEach(function (b) {
+      b.addEventListener('click', function () { downloadBackup(b.getAttribute('data-bdl')); });
+    });
+    $$('[data-brs]', el).forEach(function (b) {
+      b.addEventListener('click', function () { openRestoreDialog(b.getAttribute('data-brs'), null); });
+    });
+    $$('[data-bdel]', el).forEach(function (b) {
+      b.addEventListener('click', function () { deleteBackup(b.getAttribute('data-bdel')); });
+    });
+  }
+
+  async function backupNow() {
+    if (state.busy) return;
+    setBusy(true);
+    try {
+      await api.call('POST', '/backups');
+      await loadBackups();
+      toast('已备份到 /kd/' + (bkDir || ''));
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadBackup(name) {
+    if (!name) return;
+    try {
+      var buf = await api.call('GET', '/backups/' + encodeURIComponent(name) + '/download', null, { raw: true });
+      var blob = new root.Blob([buf], { type: 'application/octet-stream' });
+      var url = root.URL.createObjectURL(blob);
+      var a = root.document.createElement('a');
+      a.href = url;
+      a.download = name;
+      root.document.body.appendChild(a);
+      a.click();
+      root.document.body.removeChild(a);
+      setTimeout(function () { root.URL.revokeObjectURL(url); }, 1000);
+      toast('已下载 ' + name + '（内容为密文）');
+    } catch (e) {
+      toast(errorMessage(e));
+    }
+  }
+
+  function deleteBackup(name) {
+    UI.confirmDialog('删除备份', '删除 ' + esc(name) + '？', '删除', async function () {
+      setBusy(true);
+      try {
+        await api.call('DELETE', '/backups/' + encodeURIComponent(name));
+        toast('已删除备份');
+        await loadBackups();
+      } catch (e) {
+        if (e && e.code === 'AUTO_PROTECTED') toast('自动备份受保护，不能删除');
+        else toast(errorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    }, true);
+  }
+
+  // ----- 恢复 -----
+
+  function restoreErrorMessage(e) {
+    if (!e) return '恢复失败';
+    if (e.code === 'RESTORING') return '正在恢复数据，请稍候';
+    if (e.code === 'REKEY_IN_PROGRESS') return '正在修改主密码，请稍后再试';
+    if (e.code === 'BAD_BACKUP') return e.message || '备份文件无效';
+    if (e.code === 'TOO_LARGE') return '备份文件超过 20 MB';
+    return errorMessage(e);
+  }
+
+  function openRestoreDialog(name, file) {
+    var dlg = UI.modal(
+      UI.dialogHeader('从备份恢复') +
+      '<div class="bd"><p>恢复 <span class="mono">' + esc(name) + '</span>？</p>' +
+      '<div class="warnbox">恢复前会自动备份当前数据。恢复后所有设备需要用<b>该备份对应的主密码</b>重新解锁。</div>' +
+      '<div id="rrun" class="hide"><div class="prog"><i id="rpg"></i></div>' +
+      '<div class="log" id="rlg"></div></div>' +
+      '<div class="err" id="rerr"></div></div>' +
+      '<footer><button class="btn" id="rc" type="button">取消</button>' +
+      '<button class="btn dan solid" id="rok" type="button">恢复</button></footer>');
+
+    setStyle($('#rrun'), { marginTop: '12px' });
+    setStyle($('#rerr'), { color: 'var(--k-danger)', fontSize: '12px', minHeight: '18px', marginTop: '6px' });
+    $$('[data-x]', dlg).forEach(function (b) { b.addEventListener('click', UI.closeModal); });
+    $('#rc').addEventListener('click', function () { if (!state.busy) UI.closeModal(); });
+
+    $('#rok').addEventListener('click', async function () {
+      if (state.busy) return;
+      setBusy(true);
+      var rok = $('#rok');
+      var rc = $('#rc');
+      if (rok) rok.disabled = true;
+      if (rc) rc.disabled = true;
+      $$('header .x', dlg).forEach(function (x) { x.disabled = true; });
+      var run = $('#rrun');
+      if (run) run.classList.remove('hide');
+      var rerr = $('#rerr');
+      if (rerr) rerr.textContent = '';
+      var lg = $('#rlg');
+      var bar = $('#rpg');
+      function log(line) {
+        if (!lg) return;
+        lg.textContent += line + '\n';
+        lg.scrollTop = lg.scrollHeight;
+      }
+      function progress(p) { if (bar) bar.style.width = p + '%'; }
+      progress(8);
+      log('校验备份文件格式与版本…');
+      try {
+        if (file) {
+          var buf = await file.arrayBuffer();
+          await api.call('POST', '/restore/upload', null, { rawBody: buf, timeout: 120000 });
+        } else {
+          await api.call('POST', '/backups/' + encodeURIComponent(name) + '/restore', null, { timeout: 120000 });
+        }
+        progress(100);
+        log('✓ 已自动备份当前数据（pre_restore）');
+        log('✓ 数据库已替换，完整性检查通过');
+        log('✓ 已吊销所有令牌');
+        log('恢复完成');
+        setTimeout(function () {
+          UI.closeModal();
+          setBusy(false);
+          vault.lock();
+          state.unlockMessage = '';
+          state.lastSyncAt = 0;
+          render();
+          toast('恢复完成，请重新解锁');
+        }, 400);
+      } catch (e) {
+        setBusy(false);
+        if (rok) rok.disabled = false;
+        if (rc) rc.disabled = false;
+        $$('header .x', dlg).forEach(function (x) { x.disabled = false; });
+        var msg = restoreErrorMessage(e);
+        if (rerr) rerr.textContent = msg;
+        else toast(msg);
+      }
+    });
+  }
+
+  function onRestoreFilePicked(e) {
+    var input = e.target;
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!/\.db$/i.test(file.name)) {
+      toast('请选择 KeyDock 备份文件（.db）');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      toast('备份文件超过 20 MB');
+      return;
+    }
+    openRestoreDialog(file.name, file);
+  }
+
+  // ----- 永不保存 -----
+
+  function renderNeverList() {
+    var el = $('#nlist');
+    if (!el) return;
+    var list = vault.neverSave();
     if (!list.length) {
       el.innerHTML = '<div class="empty">没有</div>';
-    } else {
-      el.innerHTML = list.map(function (d) {
-        return '<div class="it"><span class="grow">' + esc(d.title || '（无标题）') + ' · ' +
-          esc(d.username) + ' <span class="note">' + esc(hostOf(d.url)) + '</span></span>' +
-          '<span class="note mono nowrap">删除于 ' + esc(formatTime(d.deletedAt)) + '</span>' +
-          '<button class="btn sm" type="button" data-undel="' + esc(d.id) + '">找回</button></div>';
-      }).join('');
-      $$('[data-undel]', el).forEach(function (b) {
-        b.addEventListener('click', async function () {
-          if (state.busy) return;
-          setBusy(true);
-          try {
-            await vault.undeleteItem(b.getAttribute('data-undel'));
-            setBusy(false);
-            toast('已找回');
-            await syncNow();
-            render();
-          } catch (e) {
-            setBusy(false);
-            await handleWriteError(e);
-          }
-        });
+      setStyle($('#nlist .empty'), { padding: '18px' });
+      return;
+    }
+    el.innerHTML = list.map(function (n) {
+      return '<div class="it"><span class="grow">' + esc(n.host) + '</span>' +
+        '<button class="btn sm" type="button" data-nsrm="' + esc(n.id) + '">移除</button></div>';
+    }).join('');
+    $$('[data-nsrm]', el).forEach(function (b) {
+      b.addEventListener('click', async function () {
+        if (state.busy) return;
+        try {
+          await vault.removeNeverSave(b.getAttribute('data-nsrm'));
+          toast('已移除，该网站会重新提示保存');
+          renderNeverList();
+        } catch (e) {
+          toast(errorMessage(e));
+        }
       });
+    });
+  }
+
+  // ----- 已删除（沿用阶段 3 实现） -----
+
+  function renderDeletedList() {
+    var list = vault.deleted();
+    var el = $('#dlist');
+    if (!el) return;
+    if (!list.length) {
+      el.innerHTML = '<div class="empty">没有</div>';
+      return;
+    }
+    el.innerHTML = list.map(function (d) {
+      return '<div class="it"><span class="grow">' + esc(d.title || '（无标题）') + ' · ' +
+        esc(d.username) + ' <span class="note">' + esc(hostOf(d.url)) + '</span></span>' +
+        '<span class="note mono nowrap">删除于 ' + esc(formatTime(d.deletedAt)) + '</span>' +
+        '<button class="btn sm" type="button" data-undel="' + esc(d.id) + '">找回</button></div>';
+    }).join('');
+    $$('[data-undel]', el).forEach(function (b) {
+      b.addEventListener('click', async function () {
+        if (state.busy) return;
+        setBusy(true);
+        try {
+          await vault.undeleteItem(b.getAttribute('data-undel'));
+          setBusy(false);
+          toast('已找回');
+          await syncNow();
+          render();
+        } catch (e) {
+          setBusy(false);
+          await handleWriteError(e);
+        }
+      });
+    });
+  }
+
+  // ----- 修改主密码 -----
+
+  function changePasswordErrorMessage(e) {
+    if (!e) return '修改失败';
+    if (e.code === 'AUTH_FAILED') return '当前主密码错误';
+    if (e.code === 'LOCKED') return '尝试过多，请 ' + lockedMinutes(e) + ' 分钟后再试';
+    if (e.code === 'RATE_LIMITED') return '登录尝试过于频繁，请稍后再试';
+    if (e.code === 'REKEY_IN_PROGRESS') return '已有进行中的修改，请 10 分钟后再试';
+    return errorMessage(e);
+  }
+
+  function bindChangePassword() {
+    var c0 = $('#c0');
+    var c1 = $('#c1');
+    var c2 = $('#c2');
+    var ok = $('#cok');
+    if (!c0 || !c1 || !c2 || !ok) return;
+    function check() {
+      var a = c0.value;
+      var n = c1.value;
+      var r = c2.value;
+      UI.meterFill($('#cmt'), n);
+      var ce = $('#ce');
+      if (ce) {
+        ce.textContent = n && n.length < 12 ? '新主密码至少 12 位'
+          : (r && n !== r ? '两次输入不一致'
+            : (n && n === a ? '新旧主密码相同' : ''));
+      }
+      ok.disabled = !(a && n.length >= 12 && n === r && n !== a);
+    }
+    c0.addEventListener('input', check);
+    c1.addEventListener('input', check);
+    c2.addEventListener('input', check);
+    ok.addEventListener('click', function () { runChangePassword(c0.value, c1.value); });
+    check();
+  }
+
+  async function runChangePassword(oldPw, newPw) {
+    if (state.busy) return;
+    var c0 = $('#c0');
+    var c1 = $('#c1');
+    var c2 = $('#c2');
+    var ok = $('#cok');
+    var run = $('#crun');
+    var pg = $('#cpg');
+    var lg = $('#clg');
+    var ce = $('#ce');
+
+    setBusy(true);
+    if (c0) c0.disabled = true;
+    if (c1) c1.disabled = true;
+    if (c2) c2.disabled = true;
+    if (ok) ok.disabled = true;
+    if (ce) ce.textContent = '';
+    if (run) run.classList.remove('hide');
+    if (lg) lg.textContent = '';
+    if (pg) pg.style.width = '0%';
+
+    function log(message) {
+      if (!lg || !message) return;
+      lg.textContent += message + '\n';
+      lg.scrollTop = lg.scrollHeight;
+    }
+    function progress(p) { if (pg) pg.style.width = p + '%'; }
+
+    function onStep(s) {
+      if (!s) return;
+      if (s.message) log(s.message);
+      if (s.step === 'verify') progress(8);
+      else if (s.step === 'backup') progress(16);
+      else if (s.step === 'keys') progress(24);
+      else if (s.step === 'encrypt') {
+        var total = s.total || 0;
+        progress(total ? 24 + Math.min(1, (s.done || 0) / total) * 60 : 84);
+        if (total && s.done === total) log('已加密 ' + total + '/' + total);
+      } else if (s.step === 'commit') progress(92);
+      else if (s.step === 'done') progress(100);
+    }
+
+    // 旧密码错误时服务端返回 401；临时屏蔽全局登出，让表单显示错误。
+    suppressUnauthorized = true;
+    try {
+      var res = await vault.changeMasterPassword(oldPw, newPw, onStep);
+      suppressUnauthorized = false;
+      setBusy(false);
+      state.lastSyncAt = Date.now();
+      showRecoveryKey($('#main'), res.recoveryKey, '新的恢复密钥', function () {
+        state.page = 'items';
+        render();
+        toast('主密码已修改');
+      });
+    } catch (e) {
+      suppressUnauthorized = false;
+      setBusy(false);
+      if (c0) c0.disabled = false;
+      if (c1) c1.disabled = false;
+      if (c2) c2.disabled = false;
+      if (ok) ok.disabled = false;
+      if (run) run.classList.add('hide');
+      var msg = changePasswordErrorMessage(e);
+      if (ce) ce.textContent = msg;
+      else toast(msg);
     }
   }
 

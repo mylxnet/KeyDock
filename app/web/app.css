@@ -153,6 +153,10 @@ td.ops .btn { margin-left: 4px; }
 .list .it:last-child { border-bottom: 0; }
 .list .it .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .it .nowrap { white-space: nowrap; }
+.list .it.bad { background: var(--k-danger-bg); }
+.r-fail { color: var(--k-danger); }
+.dirs .it { cursor: pointer; }
+.dirs .it.on { background: var(--k-acc-bg); color: var(--k-acc); }
 .kind { font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--k-line); white-space: nowrap; }
 .kind.manual { color: var(--k-acc); border-color: var(--k-acc); }
 .prog { height: 8px; background: var(--k-line2); border-radius: 4px; overflow: hidden; }

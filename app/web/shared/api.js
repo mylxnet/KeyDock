@@ -15,6 +15,16 @@
   var DAY_MS = 24 * 60 * 60 * 1000;
   var DEFAULT_TIMEOUT = 15000;
 
+  // 把 ArrayBuffer / TypedArray 统一成 ArrayBuffer，供 rawBody 直接作为请求体。
+  function toArrayBuffer(value) {
+    if (value instanceof ArrayBuffer) return value;
+    if (ArrayBuffer.isView(value)) {
+      // 部分实现要求 ArrayBuffer 视图，这里复制出独立缓冲区，避免共享底层内存。
+      return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+    }
+    return value;
+  }
+
   // 构造统一的 API 错误对象。
   function apiError(status, code, message, retryAfter) {
     var err = new Error(message || code || '请求失败');
@@ -69,10 +79,12 @@
       var auth = o.auth !== false;
       var raw = !!o.raw;
       var timeout = typeof o.timeout === 'number' ? o.timeout : DEFAULT_TIMEOUT;
+      // rawBody 与 JSON body 互斥；同时给出时以 rawBody 为准。
+      var hasRawBody = o.rawBody !== undefined && o.rawBody !== null;
 
       var headers = {
         'X-KD-Device': deviceId,
-        'Content-Type': 'application/json'
+        'Content-Type': hasRawBody ? 'application/octet-stream' : 'application/json'
       };
       var token = getToken();
       if (auth && token) {
@@ -80,7 +92,10 @@
       }
 
       var init = { method: method, headers: headers, cache: 'no-store' };
-      if (body !== undefined && body !== null) {
+      if (hasRawBody) {
+        // 直接使用原始字节，不做 JSON.stringify。
+        init.body = toArrayBuffer(o.rawBody);
+      } else if (body !== undefined && body !== null) {
         init.body = typeof body === 'string' ? body : JSON.stringify(body);
       }
 

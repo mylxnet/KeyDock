@@ -155,7 +155,8 @@ async function startServer(t, opts = {}) {
     exitInfo = { code, signal };
   });
 
-  const deadline = Date.now() + 30000;
+  // 用单调时钟计时：本机（WSL）系统时间会被宿主校时前后跳，用 Date.now() 会误判超时
+  const deadline = performance.now() + 30000;
   for (;;) {
     if (exited) throw new Error(`服务提前退出（${JSON.stringify(exitInfo)}）：${out}`);
     try {
@@ -163,7 +164,7 @@ async function startServer(t, opts = {}) {
       await resp.arrayBuffer();
       break;
     } catch (e) {
-      if (Date.now() > deadline) throw new Error(`30 秒内服务未就绪：${e && e.message}\n${out}`);
+      if (performance.now() > deadline) throw new Error(`30 秒内服务未就绪：${e && e.message}\n${out}`);
       await new Promise((r) => setTimeout(r, 100));
     }
   }
