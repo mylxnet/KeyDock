@@ -11,6 +11,7 @@
 | 模块 | 位置 | 职责 |
 |---|---|---|
 | crypto | `app/web/shared/crypto.js` | PBKDF2/HKDF/AES-GCM、密钥包装、恢复密钥编解码；后台与油猴脚本共用同一份文件 |
+| crypto（纯 JS 后端） | `userscript/vendor/noble/` | `@noble/hashes 1.8.0` / `@noble/ciphers 1.3.0`（MIT，零依赖）；HTTP 页面没有 `crypto.subtle` 时由脚本使用，参数与密文格式与原生后端一致 |
 | psl | `app/web/shared/psl.js` | 精简版公共后缀列表 + `baseDomain(host)` |
 | api 客户端 | `app/web/shared/api.js` | 封装请求、令牌、静默续签；后台用 `fetch`，脚本注入 `GM_xmlhttpRequest` 适配器 |
 | 服务端 main | `app/cmd/keydock` | 读配置、打开库、启动 HTTPS、调度器 |
@@ -40,6 +41,7 @@ password/
 ├── userscript/
 │   ├── header.tpl.js        元数据模板（@version/@updateURL 等占位）
 │   ├── main.js  detect.js  ui.js  cache.js  sync.js
+│   └── vendor/noble/        纯 JS 加密库（@noble/hashes 1.8.0、@noble/ciphers 1.3.0，MIT）
 ├── test/
 │   ├── go/                  Go 单元测试（与包同目录的 *_test.go 亦可，统一由 scripts/test.sh 运行）
 │   ├── crypto.test.html     浏览器测试页（测试向量）
@@ -66,6 +68,19 @@ password/
 | 服务端存 AuthKey | `auth_hash = SHA256(server_salt ‖ AuthKey)`，常数时间比较 |
 
 主要函数：`deriveMaster(pw,salt,iter)`、`deriveAuth(mk)`、`wrapVK/unwrapVK`、`encItem(vk,obj,aad)`、`decItem(vk,c,aad)`、`newRecoveryKey()`、`parseRecoveryKey(s)`。
+
+### 3.1 油猴脚本的纯 JS 后端（2026-12-13 确认）
+
+浏览器只在安全上下文暴露 `crypto.subtle`。2026-12-13 在 Edge 151 + Tampermonkey 5.5.1 实测：HTTP 页面 `isSecureContext=false`，沙箱内 `crypto.subtle` 为 `undefined`；HTTPS 页面可用。据此确认：**脚本统一用纯 JS 后端**，不按 scheme 分叉。
+
+- 依赖版本与文件（原样 vendored，构建时拼接，保留 LICENSE）：
+  - `@noble/hashes 1.8.0`：`pbkdf2.js`、`sha2.js`、`hmac.js`、`utils.js`、`crypto.js`、`_assert.js`
+  - `@noble/ciphers 1.3.0`：`aes.js`、`utils.js`、`_polyval.js`、`crypto.js`、`_assert.js`
+- 参数与格式不变：PBKDF2-SHA256 60 万次、HKDF-SHA256、AES-256-GCM（12 字节随机 IV）、`{v:1, iv, ct}`、AAD 规则不变。
+- 实测耗时（Edge 151，HTTP 页面）：PBKDF2 60 万次约 1.2 秒；AES-256-GCM 加+解密约 1.4 ms；未压缩模块约 58 KB。
+- 互通要求：原生（后台）与纯 JS（脚本）两路必须输出逐字节一致；测试用同一组固定向量，并做「后台密文→脚本解密」「脚本密文→后台解密」双向用例。
+- 实现约束：`KDCrypto` 对外 API 名保持不变；不导出、不持久化 MK/VK 明文；随机数只用 `crypto.getRandomValues`。
+- HTTP 站点一律不自动填：仅在页面显示小图标，用户点选账号后才填，并保留风险提示；HTTPS 站点按 6.3 规则自动填。
 
 ## 4. 数据库（SQLite，WAL 模式）
 
@@ -208,7 +223,8 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 
 ## 12. 构建、打包与发布
 
-- 版本号唯一来源：根目录 `VERSION`（如 `1.0.0`）。Go 用 `-ldflags "-X main.version=$(cat VERSION)"`；脚本 `@version` 由 `gen_userscript.sh` 注入；后台页面从 `/api/v1/status` 读取版本显示「v1.0.0 by Mr lin」。
+- 版本号唯一来源：根目录 `VERSION`（如 `1.0.0`）。Go 用 `-ldflags "-X main.version=$(cat VERSION)"`；脚本 `@version` 由构建脚本注入；后台页面从 `/api/v1/status` 读取版本显示「v1.0.0 by Mr lin」。
+- 油猴脚本构建：`scripts/gen_userscript.sh` 负责产出 `app/internal/userscript/embed/` 下的 embed 副本；脚本内容按「元数据头 → shared 模块（crypto/api/psl/vault）→ `userscript/vendor/noble/` 文件 → 脚本主体」顺序拼接，并注入版本号与 `KD_PUBLIC_URL`。
 - `scripts/build.sh`：`set -eo pipefail` → 运行测试 → 生成 userscript → `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath` → `docker build --platform linux/amd64`。
 - Dockerfile：多阶段，构建阶段 `golang:1.22`（阿里云镜像加速），运行阶段 `gcr.io/distroless/static` 不可用时改为 `scratch` + 拷贝 CA 与 zoneinfo；非 root 用户运行（UID 在部署时与 NAS 目录权限对齐）。
 - `scripts/push.sh`：打两个标签 `v1.0.0` 与 `latest`，用 `docker buildx ... --provenance=false --sbom=false` 或经典 `docker build` 生成 v2s2 manifest，推送到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`。
@@ -228,7 +244,9 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 | 编号 | 用例 | 预期 |
 |---|---|---|
 | T01 | crypto 测试向量（PBKDF2/HKDF/AES-GCM 固定输入） | 与预计算结果一致 |
+| T01b | 同一组向量分别用原生 WebCrypto 与纯 JS 后端（noble）派生与加解密 | 派生值、密文逐字节一致 |
 | T02 | 错误密钥/篡改密文/AAD 不符解密 | 抛出错误 |
+| T02b | 后台生成的密文脚本能解、脚本生成的密文后台能解 | 双向通过 |
 | T03 | 恢复密钥生成与解析（含大小写、空格、分隔符容错） | 能解析，格式错误被拒 |
 | T04 | baseDomain：`login.taobao.com`→`taobao.com`；`a.com.cn`≠`b.com.cn`；IP/localhost 原样 | 符合 |
 | T05 | init → login → token → sync 全流程 | 通过；数据库中无明文（grep 检查） |
@@ -263,6 +281,18 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 - 用户只需点击操作、看效果；需要验证「输错密码」等场景时，同样提供一键填入错误密码的按钮。
 - 正式版本的界面不受此条影响，测试辅助只存在于测试构建或 demo 中，不进入正式镜像。
 
+### 14.2 本地测试页与脚本安装（阶段 5a 起）
+
+```bash
+node test/serve_forms.mjs        # HTTP :8099 / HTTPS :8443（自签名证书自动生成在系统临时目录）
+bash scripts/gen_userscript.sh   # 必须在改过 userscript/ 或 shared/ 后重新执行
+```
+
+- 脚本安装地址：`http://127.0.0.1:8099/keydock.user.js`（由测试服务按 `KD_PUBLIC_URL` 渲染占位符）。
+- 页面：`/basic.html`（单账号）、`/multi.html`（多账号）、`/register.html`（双密码框，应不填）。
+- 注意：`127.0.0.1` 与 `localhost` 被浏览器视为安全上下文，验证「HTTP 站点只显示入口图标」必须改用非回环地址（如 `http://<WSL或NAS IP>:8099/basic.html`）。
+- 修改 `userscript/`、`app/web/shared/`、`app/web/js/vault.js` 后必须重跑 `gen_userscript.sh` 并重装脚本，否则浏览器里仍是旧代码。
+
 ## 15. 开发任务拆分
 
 | 阶段 | 任务 | 产物 / 验收 | 预计 |
@@ -276,7 +306,7 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 | 3 | 后台：初始化、解锁、账号、分组、编辑、历史、已删除 | 与 demo 一致 | 30 分钟 |
 | 4a | 后台：导入 | T17 | 25 分钟 |
 | 4b | 后台：设备、设置、备份、修改主密码 | 与 demo 一致 | 30 分钟 |
-| 5a | 脚本：识别、保存提示、填写、选择列表 | T18–T20 | 30 分钟 |
+| 5a | 脚本：纯 JS 加密后端、识别、保存提示、填写、选择列表 | T18–T20、T01b、T02b | 已完成编码与自测，见 `doc/tasks/stage5a_test_report.md` |
 | 5b | 脚本：分步、iframe、解锁图标、菜单 | T18 | 25 分钟 |
 | 6 | 脚本：本地缓存、离线队列、同步、离线解锁补传 | T21、T22 | 30 分钟 |
 | 7 | 打包、推送、DEPLOY.md、飞牛部署、九项验收 | v1.0.0 | 用户参与 |
@@ -299,3 +329,5 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 | 技术方案稿 | 2026-12-12 | 阶段 0 验收：确定 Go 代理、SQLite 版本、根目录权限要求 |
 | 技术方案稿 | 2026-12-12 | 确认分工与模型、已删除 90 天清除 |
 | 技术方案稿 | 2026-12-12 | 新增 14.1 用户测试约定：用户测试时一律不手动输入密码 |
+| 技术方案稿 | 2026-12-13 | 新增 3.1：脚本统一用纯 JS 加密后端（@noble，MIT），调整 §1/§2/§12/§14/§15 |
+| 技术方案稿 | 2026-12-13 | 阶段 5a 落地：vendor 束、crypto-pure、脚本主体、gen_userscript 拼接、测试页；新增 14.2 |

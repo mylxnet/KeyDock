@@ -1,0 +1,2301 @@
+// 由 scripts/gen_userscript.sh 生成，勿手改；源文件 userscript/keydock.user.js 与 userscript/vendor/noble/
+// ==UserScript==
+// @name         密钥坞 KeyDock
+// @namespace    keydock
+// @version      __KD_VERSION__
+// @description  在网页登录时用密钥坞密码库填写账号密码；数据端到端加密，解锁与解密只在本机进行，不自动提交
+// @author       Mr lin
+// @match        *://*/*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @connect      __KD_HOST__
+// @downloadURL  __KD_PUBLIC_URL__/keydock.user.js
+// @updateURL    __KD_PUBLIC_URL__/keydock.meta.js
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+
+// ==== 来源：userscript/vendor/noble/noble.bundle.js ====
+/*! KDNoble bundle | @noble/hashes 1.8.0 & @noble/ciphers 1.3.0 | MIT License | https://github.com/paulmillr/noble-hashes , noble-ciphers */
+var KDNoble=(()=>{var tt=Object.defineProperty;var vt=Object.getOwnPropertyDescriptor;var Ft=Object.getOwnPropertyNames;var Dt=Object.prototype.hasOwnProperty;var Vt=(t,e)=>{for(var n in e)tt(t,n,{get:e[n],enumerable:!0})},Mt=(t,e,n,o)=>{if(e&&typeof e=="object"||typeof e=="function")for(let r of Ft(e))!Dt.call(t,r)&&r!==n&&tt(t,r,{get:()=>e[r],enumerable:!(o=vt(e,r))||o.enumerable});return t};var Wt=t=>Mt(tt({},"__esModule",{value:!0}),t);var ae={};Vt(ae,{gcm:()=>Tt,hkdf:()=>mt,hmac:()=>T,pbkdf2:()=>xt,sha256:()=>yt});function Gt(t){return t instanceof Uint8Array||ArrayBuffer.isView(t)&&t.constructor.name==="Uint8Array"}function S(t){if(!Number.isSafeInteger(t)||t<0)throw new Error("positive integer expected, got "+t)}function O(t,...e){if(!Gt(t))throw new Error("Uint8Array expected");if(e.length>0&&!e.includes(t.length))throw new Error("Uint8Array expected of length "+e+", got length="+t.length)}function K(t){if(typeof t!="function"||typeof t.create!="function")throw new Error("Hash should be wrapped by utils.createHasher");S(t.outputLen),S(t.blockLen)}function V(t,e=!0){if(t.destroyed)throw new Error("Hash instance has been destroyed");if(e&&t.finished)throw new Error("Hash#digest() has already been called")}function ut(t,e){O(t);let n=e.outputLen;if(t.length<n)throw new Error("digestInto() expects output buffer of length at least "+n)}function L(...t){for(let e=0;e<t.length;e++)t[e].fill(0)}function M(t){return new DataView(t.buffer,t.byteOffset,t.byteLength)}function E(t,e){return t<<32-e|t>>>e}function lt(t){if(typeof t!="string")throw new Error("string expected");return new Uint8Array(new TextEncoder().encode(t))}function C(t){return typeof t=="string"&&(t=lt(t)),O(t),t}function et(t){return typeof t=="string"&&(t=lt(t)),O(t),t}function dt(t,e){if(e!==void 0&&{}.toString.call(e)!=="[object Object]")throw new Error("options should be object or undefined");return Object.assign(t,e)}var D=class{};function pt(t){let e=o=>t().update(C(o)).digest(),n=t();return e.outputLen=n.outputLen,e.blockLen=n.blockLen,e.create=()=>t(),e}var R=class extends D{constructor(e,n){super(),this.finished=!1,this.destroyed=!1,K(e);let o=C(n);if(this.iHash=e.create(),typeof this.iHash.update!="function")throw new Error("Expected instance of class which extends utils.Hash");this.blockLen=this.iHash.blockLen,this.outputLen=this.iHash.outputLen;let r=this.blockLen,s=new Uint8Array(r);s.set(o.length>r?e.create().update(o).digest():o);for(let c=0;c<s.length;c++)s[c]^=54;this.iHash.update(s),this.oHash=e.create();for(let c=0;c<s.length;c++)s[c]^=106;this.oHash.update(s),L(s)}update(e){return V(this),this.iHash.update(e),this}digestInto(e){V(this),O(e,this.outputLen),this.finished=!0,this.iHash.digestInto(e),this.oHash.update(e),this.oHash.digestInto(e),this.destroy()}digest(){let e=new Uint8Array(this.oHash.outputLen);return this.digestInto(e),e}_cloneInto(e){e||(e=Object.create(Object.getPrototypeOf(this),{}));let{oHash:n,iHash:o,finished:r,destroyed:s,blockLen:c,outputLen:i}=this;return e=e,e.finished=r,e.destroyed=s,e.blockLen=c,e.outputLen=i,e.oHash=n._cloneInto(e.oHash),e.iHash=o._cloneInto(e.iHash),e}clone(){return this._cloneInto()}destroy(){this.destroyed=!0,this.oHash.destroy(),this.iHash.destroy()}},T=(t,e,n)=>new R(t,e).update(n).digest();T.create=(t,e)=>new R(t,e);function Pt(t,e,n,o){K(t);let r=dt({dkLen:32,asyncTick:10},o),{c:s,dkLen:c,asyncTick:i}=r;if(S(s),S(c),S(i),s<1)throw new Error("iterations (c) should be >= 1");let f=et(e),h=et(n),u=new Uint8Array(c),a=T.create(t,f),l=a._cloneInto().update(h);return{c:s,dkLen:c,asyncTick:i,DK:u,PRF:a,PRFSalt:l}}function Nt(t,e,n,o,r){return t.destroy(),e.destroy(),o&&o.destroy(),L(r),n}function xt(t,e,n,o){let{c:r,dkLen:s,DK:c,PRF:i,PRFSalt:f}=Pt(t,e,n,o),h,u=new Uint8Array(4),a=M(u),l=new Uint8Array(i.outputLen);for(let d=1,p=0;p<s;d++,p+=i.outputLen){let x=c.subarray(p,p+i.outputLen);a.setInt32(0,d,!1),(h=f._cloneInto(h)).update(u).digestInto(l),x.set(l.subarray(0,x.length));for(let w=1;w<r;w++){i._cloneInto(h).update(l).digestInto(l);for(let g=0;g<x.length;g++)x[g]^=l[g]}}return Nt(i,f,c,h,l)}function zt(t,e,n,o){if(typeof t.setBigUint64=="function")return t.setBigUint64(e,n,o);let r=BigInt(32),s=BigInt(4294967295),c=Number(n>>r&s),i=Number(n&s),f=o?4:0,h=o?0:4;t.setUint32(e+f,c,o),t.setUint32(e+h,i,o)}function bt(t,e,n){return t&e^~t&n}function gt(t,e,n){return t&e^t&n^e&n}var Z=class extends D{constructor(e,n,o,r){super(),this.finished=!1,this.length=0,this.pos=0,this.destroyed=!1,this.blockLen=e,this.outputLen=n,this.padOffset=o,this.isLE=r,this.buffer=new Uint8Array(e),this.view=M(this.buffer)}update(e){V(this),e=C(e),O(e);let{view:n,buffer:o,blockLen:r}=this,s=e.length;for(let c=0;c<s;){let i=Math.min(r-this.pos,s-c);if(i===r){let f=M(e);for(;r<=s-c;c+=r)this.process(f,c);continue}o.set(e.subarray(c,c+i),this.pos),this.pos+=i,c+=i,this.pos===r&&(this.process(n,0),this.pos=0)}return this.length+=e.length,this.roundClean(),this}digestInto(e){V(this),ut(e,this),this.finished=!0;let{buffer:n,view:o,blockLen:r,isLE:s}=this,{pos:c}=this;n[c++]=128,L(this.buffer.subarray(c)),this.padOffset>r-c&&(this.process(o,0),c=0);for(let a=c;a<r;a++)n[a]=0;zt(o,r-8,BigInt(this.length*8),s),this.process(o,0);let i=M(e),f=this.outputLen;if(f%4)throw new Error("_sha2: outputLen should be aligned to 32bit");let h=f/4,u=this.get();if(h>u.length)throw new Error("_sha2: outputLen bigger than state");for(let a=0;a<h;a++)i.setUint32(4*a,u[a],s)}digest(){let{buffer:e,outputLen:n}=this;this.digestInto(e);let o=e.slice(0,n);return this.destroy(),o}_cloneInto(e){e||(e=new this.constructor),e.set(...this.get());let{blockLen:n,buffer:o,length:r,finished:s,destroyed:c,pos:i}=this;return e.destroyed=c,e.finished=s,e.length=r,e.pos=i,r%n&&e.buffer.set(o),e}clone(){return this._cloneInto()}},_=Uint32Array.from([1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225]);var jt=Uint32Array.from([1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]),k=new Uint32Array(64),nt=class extends Z{constructor(e=32){super(64,e,8,!1),this.A=_[0]|0,this.B=_[1]|0,this.C=_[2]|0,this.D=_[3]|0,this.E=_[4]|0,this.F=_[5]|0,this.G=_[6]|0,this.H=_[7]|0}get(){let{A:e,B:n,C:o,D:r,E:s,F:c,G:i,H:f}=this;return[e,n,o,r,s,c,i,f]}set(e,n,o,r,s,c,i,f){this.A=e|0,this.B=n|0,this.C=o|0,this.D=r|0,this.E=s|0,this.F=c|0,this.G=i|0,this.H=f|0}process(e,n){for(let a=0;a<16;a++,n+=4)k[a]=e.getUint32(n,!1);for(let a=16;a<64;a++){let l=k[a-15],d=k[a-2],p=E(l,7)^E(l,18)^l>>>3,x=E(d,17)^E(d,19)^d>>>10;k[a]=x+k[a-7]+p+k[a-16]|0}let{A:o,B:r,C:s,D:c,E:i,F:f,G:h,H:u}=this;for(let a=0;a<64;a++){let l=E(i,6)^E(i,11)^E(i,25),d=u+l+bt(i,f,h)+jt[a]+k[a]|0,x=(E(o,2)^E(o,13)^E(o,22))+gt(o,r,s)|0;u=h,h=f,f=i,i=c+d|0,c=s,s=r,r=o,o=d+x|0}o=o+this.A|0,r=r+this.B|0,s=s+this.C|0,c=c+this.D|0,i=i+this.E|0,f=f+this.F|0,h=h+this.G|0,u=u+this.H|0,this.set(o,r,s,c,i,f,h,u)}roundClean(){L(k)}destroy(){this.set(0,0,0,0,0,0,0,0),L(this.buffer)}};var yt=pt(()=>new nt);function Rt(t,e,n){return K(t),n===void 0&&(n=new Uint8Array(t.outputLen)),T(t,C(n),C(e))}var ot=Uint8Array.from([0]),wt=Uint8Array.of();function Zt(t,e,n,o=32){K(t),S(o);let r=t.outputLen;if(o>255*r)throw new Error("Length should be <= 255*HashLen");let s=Math.ceil(o/r);n===void 0&&(n=wt);let c=new Uint8Array(s*r),i=T.create(t,e),f=i._cloneInto(),h=new Uint8Array(i.outputLen);for(let u=0;u<s;u++)ot[0]=u+1,f.update(u===0?wt:h).update(n).update(ot).digestInto(h),c.set(h,r*u),i._cloneInto(f);return i.destroy(),f.destroy(),L(h,ot),c.slice(0,o)}var mt=(t,e,n,o,r)=>Zt(t,Rt(t,e,n),o,r);function At(t){return t instanceof Uint8Array||ArrayBuffer.isView(t)&&t.constructor.name==="Uint8Array"}function Yt(t){if(typeof t!="boolean")throw new Error(`boolean expected, not ${t}`)}function y(t,...e){if(!At(t))throw new Error("Uint8Array expected");if(e.length>0&&!e.includes(t.length))throw new Error("Uint8Array expected of length "+e+", got length="+t.length)}function N(t,e=!0){if(t.destroyed)throw new Error("Hash instance has been destroyed");if(e&&t.finished)throw new Error("Hash#digest() has already been called")}function rt(t,e){y(t);let n=e.outputLen;if(t.length<n)throw new Error("digestInto() expects output buffer of length at least "+n)}function Lt(t){return new Uint8Array(t.buffer,t.byteOffset,t.byteLength)}function B(t){return new Uint32Array(t.buffer,t.byteOffset,Math.floor(t.byteLength/4))}function U(...t){for(let e=0;e<t.length;e++)t[e].fill(0)}function W(t){return new DataView(t.buffer,t.byteOffset,t.byteLength)}var qt=new Uint8Array(new Uint32Array([287454020]).buffer)[0]===68;function Jt(t){if(typeof t!="string")throw new Error("string expected");return new Uint8Array(new TextEncoder().encode(t))}function G(t){if(typeof t=="string")t=Jt(t);else if(At(t))t=v(t);else throw new Error("Uint8Array expected, got "+typeof t);return t}function Et(t,e){if(t.length!==e.length)return!1;let n=0;for(let o=0;o<t.length;o++)n|=t[o]^e[o];return n===0}var Bt=(t,e)=>{function n(o,...r){if(y(o),!qt)throw new Error("Non little-endian hardware is not yet supported");if(t.nonceLength!==void 0){let u=r[0];if(!u)throw new Error("nonce / iv required");t.varSizeNonce?y(u):y(u,t.nonceLength)}let s=t.tagLength;s&&r[1]!==void 0&&y(r[1]);let c=e(o,...r),i=(u,a)=>{if(a!==void 0){if(u!==2)throw new Error("cipher output not supported");y(a)}},f=!1;return{encrypt(u,a){if(f)throw new Error("cannot encrypt() twice with same key + nonce");return f=!0,y(u),i(c.encrypt.length,a),c.encrypt(u,a)},decrypt(u,a){if(y(u),s&&u.length<s)throw new Error("invalid ciphertext length: smaller than tagLength="+s);return i(c.decrypt.length,a),c.decrypt(u,a)}}}return Object.assign(n,t),n};function Ut(t,e,n=!0){if(e===void 0)return new Uint8Array(t);if(e.length!==t)throw new Error("invalid output length, expected "+t+", got: "+e.length);if(n&&!z(e))throw new Error("invalid output, must be aligned");return e}function Y(t,e,n,o){if(typeof t.setBigUint64=="function")return t.setBigUint64(e,n,o);let r=BigInt(32),s=BigInt(4294967295),c=Number(n>>r&s),i=Number(n&s),f=o?4:0,h=o?0:4;t.setUint32(e+f,c,o),t.setUint32(e+h,i,o)}function Ht(t,e,n){Yt(n);let o=new Uint8Array(16),r=W(o);return Y(r,0,BigInt(e),n),Y(r,8,BigInt(t),n),o}function z(t){return t.byteOffset%4===0}function v(t){return Uint8Array.from(t)}var I=16,ct=new Uint8Array(16),H=B(ct),Xt=225,$t=(t,e,n,o)=>{let r=o&1;return{s3:n<<31|o>>>1,s2:e<<31|n>>>1,s1:t<<31|e>>>1,s0:t>>>1^Xt<<24&-(r&1)}},m=t=>(t>>>0&255)<<24|(t>>>8&255)<<16|(t>>>16&255)<<8|t>>>24&255|0;function Qt(t){t.reverse();let e=t[15]&1,n=0;for(let o=0;o<t.length;o++){let r=t[o];t[o]=r>>>1|n,n=(r&1)<<7}return t[0]^=-e&225,t}var te=t=>t>64*1024?8:t>1024?4:2,q=class{constructor(e,n){this.blockLen=I,this.outputLen=I,this.s0=0,this.s1=0,this.s2=0,this.s3=0,this.finished=!1,e=G(e),y(e,16);let o=W(e),r=o.getUint32(0,!1),s=o.getUint32(4,!1),c=o.getUint32(8,!1),i=o.getUint32(12,!1),f=[];for(let p=0;p<128;p++)f.push({s0:m(r),s1:m(s),s2:m(c),s3:m(i)}),{s0:r,s1:s,s2:c,s3:i}=$t(r,s,c,i);let h=te(n||1024);if(![1,2,4,8].includes(h))throw new Error("ghash: invalid window size, expected 2, 4 or 8");this.W=h;let a=128/h,l=this.windowSize=2**h,d=[];for(let p=0;p<a;p++)for(let x=0;x<l;x++){let w=0,g=0,b=0,F=0;for(let A=0;A<h;A++){if(!(x>>>h-A-1&1))continue;let{s0:Q,s1:kt,s2:Ot,s3:Kt}=f[h*p+A];w^=Q,g^=kt,b^=Ot,F^=Kt}d.push({s0:w,s1:g,s2:b,s3:F})}this.t=d}_updateBlock(e,n,o,r){e^=this.s0,n^=this.s1,o^=this.s2,r^=this.s3;let{W:s,t:c,windowSize:i}=this,f=0,h=0,u=0,a=0,l=(1<<s)-1,d=0;for(let p of[e,n,o,r])for(let x=0;x<4;x++){let w=p>>>8*x&255;for(let g=8/s-1;g>=0;g--){let b=w>>>s*g&l,{s0:F,s1:A,s2:P,s3:Q}=c[d*i+b];f^=F,h^=A,u^=P,a^=Q,d+=1}}this.s0=f,this.s1=h,this.s2=u,this.s3=a}update(e){N(this),e=G(e),y(e);let n=B(e),o=Math.floor(e.length/I),r=e.length%I;for(let s=0;s<o;s++)this._updateBlock(n[s*4+0],n[s*4+1],n[s*4+2],n[s*4+3]);return r&&(ct.set(e.subarray(o*I)),this._updateBlock(H[0],H[1],H[2],H[3]),U(H)),this}destroy(){let{t:e}=this;for(let n of e)n.s0=0,n.s1=0,n.s2=0,n.s3=0}digestInto(e){N(this),rt(e,this),this.finished=!0;let{s0:n,s1:o,s2:r,s3:s}=this,c=B(e);return c[0]=n,c[1]=o,c[2]=r,c[3]=s,e}digest(){let e=new Uint8Array(I);return this.digestInto(e),this.destroy(),e}},st=class extends q{constructor(e,n){e=G(e),y(e);let o=Qt(v(e));super(o,n),U(o)}update(e){e=G(e),N(this);let n=B(e),o=e.length%I,r=Math.floor(e.length/I);for(let s=0;s<r;s++)this._updateBlock(m(n[s*4+3]),m(n[s*4+2]),m(n[s*4+1]),m(n[s*4+0]));return o&&(ct.set(e.subarray(r*I)),this._updateBlock(m(H[3]),m(H[2]),m(H[1]),m(H[0])),U(H)),this}digestInto(e){N(this),rt(e,this),this.finished=!0;let{s0:n,s1:o,s2:r,s3:s}=this,c=B(e);return c[0]=n,c[1]=o,c[2]=r,c[3]=s,e.reverse()}};function _t(t){let e=(o,r)=>t(r,o.length).update(G(o)).digest(),n=t(new Uint8Array(16),0);return e.outputLen=n.outputLen,e.blockLen=n.blockLen,e.create=(o,r)=>t(o,r),e}var it=_t((t,e)=>new q(t,e)),ee=_t((t,e)=>new st(t,e));var ht=16,ne=4,J=new Uint8Array(ht),oe=283;function at(t){return t<<1^oe&-(t>>7)}function It(t,e){let n=0;for(;e>0;e>>=1)n^=t&-(e&1),t=at(t);return n}var re=(()=>{let t=new Uint8Array(256);for(let n=0,o=1;n<256;n++,o^=at(o))t[n]=o;let e=new Uint8Array(256);e[0]=99;for(let n=0;n<255;n++){let o=t[255-n];o|=o<<8,e[t[n]]=(o^o>>4^o>>5^o>>6^o>>7^99)&255}return U(t),e})();var se=t=>t<<24|t>>>8,ft=t=>t<<8|t>>>24;function ce(t,e){if(t.length!==256)throw new Error("Wrong sbox length");let n=new Uint32Array(256).map((h,u)=>e(t[u])),o=n.map(ft),r=o.map(ft),s=r.map(ft),c=new Uint32Array(256*256),i=new Uint32Array(256*256),f=new Uint16Array(256*256);for(let h=0;h<256;h++)for(let u=0;u<256;u++){let a=h*256+u;c[a]=n[h]^o[u],i[a]=r[h]^s[u],f[a]=t[h]<<8|t[u]}return{sbox:t,sbox2:f,T0:n,T1:o,T2:r,T3:s,T01:c,T23:i}}var Ct=ce(re,t=>It(t,3)<<24|t<<16|t<<8|It(t,2));var ie=(()=>{let t=new Uint8Array(16);for(let e=0,n=1;e<16;e++,n=at(n))t[e]=n;return t})();function fe(t){y(t);let e=t.length;if(![16,24,32].includes(e))throw new Error("aes: invalid key size, should be 16, 24 or 32, got "+e);let{sbox2:n}=Ct,o=[];z(t)||o.push(t=v(t));let r=B(t),s=r.length,c=f=>j(n,f,f,f,f),i=new Uint32Array(e+28);i.set(r);for(let f=s;f<i.length;f++){let h=i[f-1];f%s===0?h=c(se(h))^ie[f/s-1]:s>6&&f%s===4&&(h=c(h)),i[f]=i[f-s]^h}return U(...o),i}function X(t,e,n,o,r,s){return t[n<<8&65280|o>>>8&255]^e[r>>>8&65280|s>>>24&255]}function j(t,e,n,o,r){return t[e&255|n&65280]|t[o>>>16&255|r>>>16&65280]<<16}function St(t,e,n,o,r){let{sbox2:s,T01:c,T23:i}=Ct,f=0;e^=t[f++],n^=t[f++],o^=t[f++],r^=t[f++];let h=t.length/4-2;for(let p=0;p<h;p++){let x=t[f++]^X(c,i,e,n,o,r),w=t[f++]^X(c,i,n,o,r,e),g=t[f++]^X(c,i,o,r,e,n),b=t[f++]^X(c,i,r,e,n,o);e=x,n=w,o=g,r=b}let u=t[f++]^j(s,e,n,o,r),a=t[f++]^j(s,n,o,r,e),l=t[f++]^j(s,o,r,e,n),d=t[f++]^j(s,r,e,n,o);return{s0:u,s1:a,s2:l,s3:d}}function $(t,e,n,o,r){y(n,ht),y(o),r=Ut(o.length,r);let s=n,c=B(s),i=W(s),f=B(o),h=B(r),u=e?0:12,a=o.length,l=i.getUint32(u,e),{s0:d,s1:p,s2:x,s3:w}=St(t,c[0],c[1],c[2],c[3]);for(let b=0;b+4<=f.length;b+=4)h[b+0]=f[b+0]^d,h[b+1]=f[b+1]^p,h[b+2]=f[b+2]^x,h[b+3]=f[b+3]^w,l=l+1>>>0,i.setUint32(u,l,e),{s0:d,s1:p,s2:x,s3:w}=St(t,c[0],c[1],c[2],c[3]);let g=ht*Math.floor(f.length/ne);if(g<a){let b=new Uint32Array([d,p,x,w]),F=Lt(b);for(let A=g,P=0;A<a;A++,P++)r[A]=o[A]^F[P];U(b)}return r}function he(t,e,n,o,r){let s=r?r.length:0,c=t.create(n,o.length+s);r&&c.update(r);let i=Ht(8*o.length,8*s,e);c.update(o),c.update(i);let f=c.digest();return U(i),f}var Tt=Bt({blockSize:16,nonceLength:12,tagLength:16,varSizeNonce:!0},function(e,n,o){if(n.length<8)throw new Error("aes/gcm: invalid nonce length");let r=16;function s(i,f,h){let u=he(it,!1,i,h,o);for(let a=0;a<f.length;a++)u[a]^=f[a];return u}function c(){let i=fe(e),f=J.slice(),h=J.slice();if($(i,!1,h,h,f),n.length===12)h.set(n);else{let a=J.slice(),l=W(a);Y(l,8,BigInt(n.length*8),!1);let d=it.create(f).update(n).update(a);d.digestInto(h),d.destroy()}let u=$(i,!1,h,J);return{xk:i,authKey:f,counter:h,tagMask:u}}return{encrypt(i){let{xk:f,authKey:h,counter:u,tagMask:a}=c(),l=new Uint8Array(i.length+r),d=[f,h,u,a];z(i)||d.push(i=v(i)),$(f,!1,u,i,l.subarray(0,i.length));let p=s(h,a,l.subarray(0,l.length-r));return d.push(p),l.set(p,i.length),U(...d),l},decrypt(i){let{xk:f,authKey:h,counter:u,tagMask:a}=c(),l=[f,h,a,u];z(i)||l.push(i=v(i));let d=i.subarray(0,-r),p=i.subarray(-r),x=s(h,a,d);if(l.push(x),!Et(x,p))throw new Error("aes/gcm: invalid ghash tag");let w=$(f,!1,u,d);return U(...l),w}}});return Wt(ae);})();
+
+if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalThis.KDNoble = KDNoble;
+
+// ==== 来源：userscript/crypto-pure.js ====
+/**
+ * 密钥坞 KeyDock · 油猴脚本专用加密后端 crypto-pure.js
+ *
+ * 与 app/web/shared/crypto.js 的函数名、参数、错误码、密文格式完全一致，
+ * 但底层不使用 Web Crypto（HTTP 页面没有 crypto.subtle），改用随包携带的
+ * @noble/hashes 1.8.0 与 @noble/ciphers 1.3.0（均 MIT，见 vendor/noble/）。
+ *
+ * 与原生后端的差异只有一点：MK / WK / VK 以 Uint8Array 句柄传递，
+ * 而不是不可导出的 CryptoKey。调用方（vault.js）只把这些对象原样传回，
+ * 不做任何属性访问，因此两者可互换。
+ *
+ * 随机数仍只用 crypto.getRandomValues（非安全上下文同样可用），
+ * 禁止 Math.random；算法参数不得裁剪。
+ */
+(function (root) {
+  'use strict';
+
+  // ---------- 常量（必须与 shared/crypto.js 一致） ----------
+  var KDF_ITER = 600000;
+  var SALT_LEN = 16;
+  var IV_LEN = 12;
+  var INFO_AUTH = 'keydock-auth-v1';
+  var INFO_WRAP = 'keydock-wrap-v1';
+  var RK_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var RK_GROUPS = 6;
+  var RK_GROUP_LEN = 5;
+  var CIPHER_VERSION = 1;
+  var AAD_VK = 'keydock-vk';
+  var KEY_LEN = 32;
+
+  // Tampermonkey 在 @grant 模式下会把整段脚本包进函数作用域，
+  // vendor 束里的 var KDNoble 可能是局部变量而不是 globalThis 属性，故两种都查。
+  var noble = (typeof KDNoble !== 'undefined' && KDNoble) || root.KDNoble;
+  if (!noble || !noble.pbkdf2 || !noble.sha256 || !noble.hkdf || !noble.gcm) {
+    throw new Error('KDCrypto: 缺少纯 JS 加密束（KDNoble）');
+  }
+  if (!root.crypto || typeof root.crypto.getRandomValues !== 'function') {
+    throw new Error('KDCrypto: 当前环境不支持 crypto.getRandomValues');
+  }
+
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+
+  function kdError(code, message) {
+    var err = new Error(message || code);
+    err.name = 'KDError';
+    err.code = code;
+    return err;
+  }
+
+  function utf8Encode(s) { return encoder.encode(s); }
+  function utf8Decode(bytes) { return decoder.decode(bytes); }
+
+  function toBytes(v) {
+    if (v instanceof Uint8Array) return v;
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    return null;
+  }
+
+  function toHex(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) {
+      out += ('0' + bytes[i].toString(16)).slice(-2);
+    }
+    return out;
+  }
+
+  // 生成 n 个密码学随机字节；仅使用 getRandomValues。
+  function randomBytes(n) {
+    if (typeof n !== 'number' || !isFinite(n) || n < 0 || Math.floor(n) !== n) {
+      throw kdError('BAD_LENGTH', '随机字节数必须为非负整数');
+    }
+    var out = new Uint8Array(n);
+    root.crypto.getRandomValues(out);
+    return out;
+  }
+
+  function b64encode(u8) {
+    var bytes = toBytes(u8);
+    if (bytes === null) throw kdError('BAD_BASE64', '待编码数据必须为字节数组');
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    if (typeof root.btoa === 'function') return root.btoa(bin);
+    return Buffer.from(bytes).toString('base64');
+  }
+
+  function b64decode(s) {
+    if (typeof s !== 'string') throw kdError('BAD_BASE64', 'Base64 必须为字符串');
+    if (s.length === 0) return new Uint8Array(0);
+    if (s.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s)) {
+      throw kdError('BAD_BASE64', '非法 Base64 字符串');
+    }
+    var bin;
+    try {
+      bin = (typeof root.atob === 'function')
+        ? root.atob(s)
+        : Buffer.from(s, 'base64').toString('binary');
+    } catch (e) {
+      throw kdError('BAD_BASE64', '非法 Base64 字符串');
+    }
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function bytesEqual(a, b) {
+    var x = toBytes(a);
+    var y = toBytes(b);
+    if (x === null || y === null || x.length !== y.length) return false;
+    var diff = 0;
+    for (var i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+    return diff === 0;
+  }
+
+  function checkKey(key) {
+    var k = toBytes(key);
+    if (k === null || k.length !== KEY_LEN) {
+      throw kdError('BAD_KEY', '密钥必须为 32 字节');
+    }
+    return k;
+  }
+
+  // ---------- 密钥派生 ----------
+
+  // PBKDF2-SHA256 派生 MasterKey（返回 32 字节句柄，不进入任何存储）。
+  async function deriveMaster(password, salt, iter) {
+    if (typeof password !== 'string') {
+      throw kdError('EMPTY_PASSWORD', '主密码必须为字符串');
+    }
+    var pw = password.normalize ? password.normalize('NFC') : password;
+    if (pw.length === 0) throw kdError('EMPTY_PASSWORD', '主密码不能为空');
+
+    var s = toBytes(salt);
+    if (s === null || s.length !== SALT_LEN) {
+      throw kdError('BAD_SALT', 'salt 长度必须为 ' + SALT_LEN + ' 字节');
+    }
+    var it = (iter === undefined || iter === null) ? KDF_ITER : iter;
+    if (typeof it !== 'number' || !isFinite(it) || Math.floor(it) !== it || it < 100000) {
+      throw kdError('BAD_ITER', '迭代次数必须为不小于 100000 的整数');
+    }
+
+    // 让出一次事件循环，便于界面先画出「正在解锁」再开始计算。
+    await Promise.resolve();
+    var bits = noble.pbkdf2(noble.sha256, utf8Encode(pw), s, { c: it, dkLen: KEY_LEN });
+    return new Uint8Array(bits);
+  }
+
+  // HKDF-SHA256 派生 32 字节 AuthKey。
+  async function deriveAuth(mk) {
+    var k = checkKey(mk);
+    var out = noble.hkdf(noble.sha256, k, new Uint8Array(32), utf8Encode(INFO_AUTH), KEY_LEN);
+    return new Uint8Array(out);
+  }
+
+  // HKDF-SHA256 派生 32 字节包装密钥。
+  async function deriveWrapKey(mk) {
+    var k = checkKey(mk);
+    var out = noble.hkdf(noble.sha256, k, new Uint8Array(32), utf8Encode(INFO_WRAP), KEY_LEN);
+    return new Uint8Array(out);
+  }
+
+  // ---------- 库密钥包装 ----------
+
+  async function newVaultKey() {
+    return randomBytes(KEY_LEN);
+  }
+
+  async function encBytes(key, plain, aadBytes) {
+    var k = checkKey(key);
+    var iv = randomBytes(IV_LEN);
+    var ct = noble.gcm(k, iv, aadBytes).encrypt(toBytes(plain) || new Uint8Array(0));
+    return JSON.stringify({
+      v: CIPHER_VERSION,
+      iv: b64encode(iv),
+      ct: b64encode(new Uint8Array(ct))
+    });
+  }
+
+  function parseCipher(s) {
+    if (typeof s !== 'string') throw kdError('DECRYPT_FAILED', '密文必须为字符串');
+    var obj;
+    try { obj = JSON.parse(s); } catch (e) { throw kdError('DECRYPT_FAILED', '密文不是合法 JSON'); }
+    if (!obj || typeof obj !== 'object') throw kdError('DECRYPT_FAILED', '密文结构非法');
+    if (obj.v !== CIPHER_VERSION) throw kdError('BAD_VERSION', '不支持的密文版本: ' + obj.v);
+    if (typeof obj.iv !== 'string' || typeof obj.ct !== 'string') {
+      throw kdError('DECRYPT_FAILED', '密文字段缺失');
+    }
+    var iv, ct;
+    try {
+      iv = b64decode(obj.iv);
+      ct = b64decode(obj.ct);
+    } catch (e) {
+      throw kdError('DECRYPT_FAILED', '密文字段不是合法 Base64');
+    }
+    if (iv.length !== IV_LEN) throw kdError('DECRYPT_FAILED', 'IV 长度非法');
+    return { iv: iv, ct: ct };
+  }
+
+  async function wrapVK(wk, vk) {
+    var raw = checkKey(vk);
+    return encBytes(wk, raw, utf8Encode(AAD_VK));
+  }
+
+  async function unwrapVK(wk, s) {
+    var k = checkKey(wk);
+    var c = parseCipher(s);
+    var raw;
+    try {
+      raw = noble.gcm(k, c.iv, utf8Encode(AAD_VK)).decrypt(c.ct);
+    } catch (e) {
+      throw kdError('DECRYPT_FAILED', '库密钥解包失败');
+    }
+    if (!raw || raw.length !== KEY_LEN) throw kdError('DECRYPT_FAILED', '解包后的库密钥长度非法');
+    return new Uint8Array(raw);
+  }
+
+  // ---------- 条目加解密 ----------
+
+  function itemAAD(id, rev) {
+    return String(id) + ':' + String(rev);
+  }
+
+  async function encItem(vk, obj, aad) {
+    if (typeof aad !== 'string') throw kdError('BAD_AAD', 'AAD 必须为字符串');
+    return encBytes(vk, utf8Encode(JSON.stringify(obj)), utf8Encode(aad));
+  }
+
+  async function decItem(vk, s, aad) {
+    if (typeof aad !== 'string') throw kdError('DECRYPT_FAILED', 'AAD 必须为字符串');
+    var k = checkKey(vk);
+    var c = parseCipher(s);
+    var plain;
+    try {
+      plain = noble.gcm(k, c.iv, utf8Encode(aad)).decrypt(c.ct);
+    } catch (e) {
+      throw kdError('DECRYPT_FAILED', '条目解密失败');
+    }
+    var text;
+    try { text = utf8Decode(new Uint8Array(plain)); } catch (e) {
+      throw kdError('DECRYPT_FAILED', '条目明文不是合法 UTF-8');
+    }
+    try { return JSON.parse(text); } catch (e) {
+      throw kdError('DECRYPT_FAILED', '条目明文不是合法 JSON');
+    }
+  }
+
+  // ---------- 恢复密钥 ----------
+
+  function newRecoveryKey() {
+    var total = RK_GROUPS * RK_GROUP_LEN;
+    var bytes = randomBytes(total);
+    var groups = [];
+    for (var g = 0; g < RK_GROUPS; g++) {
+      var part = '';
+      for (var i = 0; i < RK_GROUP_LEN; i++) {
+        part += RK_ALPHABET.charAt(bytes[g * RK_GROUP_LEN + i] % RK_ALPHABET.length);
+      }
+      groups.push(part);
+    }
+    return groups.join('-');
+  }
+
+  function parseRecoveryKey(s) {
+    if (typeof s !== 'string') throw kdError('BAD_RECOVERY_KEY', '恢复密钥必须为字符串');
+    var text = s.toUpperCase().replace(/[\s-]/g, '');
+    var total = RK_GROUPS * RK_GROUP_LEN;
+    if (text.length !== total) {
+      throw kdError('BAD_RECOVERY_KEY', '恢复密钥长度必须为 ' + total + ' 个字符');
+    }
+    for (var i = 0; i < text.length; i++) {
+      if (RK_ALPHABET.indexOf(text.charAt(i)) < 0) {
+        throw kdError('BAD_RECOVERY_KEY', '恢复密钥含非法字符: ' + text.charAt(i));
+      }
+    }
+    var groups = [];
+    for (var g = 0; g < RK_GROUPS; g++) {
+      groups.push(text.slice(g * RK_GROUP_LEN, (g + 1) * RK_GROUP_LEN));
+    }
+    return groups.join('-');
+  }
+
+  async function deriveFromRecovery(rk, salt, iter) {
+    return deriveMaster(parseRecoveryKey(rk), salt, iter);
+  }
+
+  var api = {
+    backend: 'pure',
+    KDF_ITER: KDF_ITER,
+    SALT_LEN: SALT_LEN,
+    IV_LEN: IV_LEN,
+    INFO_AUTH: INFO_AUTH,
+    INFO_WRAP: INFO_WRAP,
+    RK_ALPHABET: RK_ALPHABET,
+    RK_GROUPS: RK_GROUPS,
+    RK_GROUP_LEN: RK_GROUP_LEN,
+    CIPHER_VERSION: CIPHER_VERSION,
+
+    randomBytes: randomBytes,
+    b64encode: b64encode,
+    b64decode: b64decode,
+    bytesEqual: bytesEqual,
+
+    deriveMaster: deriveMaster,
+    deriveAuth: deriveAuth,
+    deriveWrapKey: deriveWrapKey,
+    newVaultKey: newVaultKey,
+    wrapVK: wrapVK,
+    unwrapVK: unwrapVK,
+    encItem: encItem,
+    decItem: decItem,
+    itemAAD: itemAAD,
+    newRecoveryKey: newRecoveryKey,
+    parseRecoveryKey: parseRecoveryKey,
+    deriveFromRecovery: deriveFromRecovery,
+
+    // 仅供测试：固定 IV 加密，返回含 tag 密文的小写 hex。
+    _test: {
+      encWithIV: async function (key, plain, iv, aad) {
+        var k = checkKey(key);
+        var p = toBytes(plain);
+        var ivb = toBytes(iv);
+        if (p === null || ivb === null) throw kdError('BAD_INPUT', 'plain/iv 必须为字节数组');
+        if (ivb.length !== IV_LEN) throw kdError('BAD_IV', 'IV 长度必须为 12 字节');
+        var aadBytes;
+        if (aad === undefined || aad === null) aadBytes = new Uint8Array(0);
+        else if (typeof aad === 'string') aadBytes = utf8Encode(aad);
+        else {
+          aadBytes = toBytes(aad);
+          if (aadBytes === null) throw kdError('BAD_INPUT', 'AAD 类型非法');
+        }
+        var ct = noble.gcm(k, ivb, aadBytes).encrypt(p);
+        return toHex(new Uint8Array(ct));
+      }
+    }
+  };
+
+  root.KDCrypto = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ==== 来源：app/web/shared/api.js ====
+/**
+ * 密钥坞 KeyDock · API 客户端 shared/api.js
+ *
+ * 同一份文件供管理后台（<script>）与油猴脚本（构建时拼接）使用；
+ * Node 18+ 可用 require() 加载，测试时注入假 fetch。
+ *
+ * 设计约定：
+ *   - 不访问 document / window.localStorage；令牌读写、fetch 全部由调用方注入。
+ *   - 所有错误统一为 KDApiError（err.name === 'KDApiError'）。
+ *   - 网络失败与超时：status=0、code='NETWORK'。
+ */
+(function (root) {
+  'use strict';
+
+  var DAY_MS = 24 * 60 * 60 * 1000;
+  var DEFAULT_TIMEOUT = 15000;
+
+  // 把 ArrayBuffer / TypedArray 统一成 ArrayBuffer，供 rawBody 直接作为请求体。
+  function toArrayBuffer(value) {
+    if (value instanceof ArrayBuffer) return value;
+    if (ArrayBuffer.isView(value)) {
+      // 部分实现要求 ArrayBuffer 视图，这里复制出独立缓冲区，避免共享底层内存。
+      return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+    }
+    return value;
+  }
+
+  // 构造统一的 API 错误对象。
+  function apiError(status, code, message, retryAfter) {
+    var err = new Error(message || code || '请求失败');
+    err.name = 'KDApiError';
+    err.status = status;
+    err.code = code || ('HTTP_' + status);
+    if (retryAfter !== undefined && retryAfter !== null) {
+      err.retryAfter = retryAfter;
+    }
+    return err;
+  }
+
+  /**
+   * 创建 API 客户端。
+   * @param {Object} opts {baseURL, deviceId, fetch, getToken, setToken, onUnauthorized}
+   */
+  function create(opts) {
+    opts = opts || {};
+    var baseURL = typeof opts.baseURL === 'string' ? opts.baseURL : '';
+    var deviceId = typeof opts.deviceId === 'string' ? opts.deviceId : '';
+    var fetchFn = opts.fetch;
+    if (!fetchFn && typeof root.fetch === 'function') {
+      fetchFn = root.fetch.bind(root);
+    }
+    if (typeof fetchFn !== 'function') {
+      throw new Error('KDApi: 缺少 fetch 注入');
+    }
+    var getToken = typeof opts.getToken === 'function' ? opts.getToken : function () { return ''; };
+    var setToken = typeof opts.setToken === 'function' ? opts.setToken : function () {};
+    var onUnauthorized = typeof opts.onUnauthorized === 'function' ? opts.onUnauthorized : null;
+
+    // 令牌到期时间（毫秒），从 token 类响应中的 expiresAt 记录。
+    var expiresAt = 0;
+    // 同一时刻只允许一次静默续签。
+    var refreshing = null;
+
+    var AbortCtl = root.AbortController ||
+      (typeof AbortController !== 'undefined' ? AbortController : null);
+
+    // 拼接完整 URL；baseURL 为空表示同源；逻辑路径统一挂到 /api/v1 下。
+    function fullURL(path) {
+      if (/^https?:\/\//i.test(path)) return path;
+      var base = baseURL.replace(/\/+$/, '');
+      var p = path.charAt(0) === '/' ? path : '/' + path;
+      if (p === '/api/v1' || p.indexOf('/api/v1/') === 0) return base + p;
+      return base + '/api/v1' + p;
+    }
+
+    // 发起一次请求（内部方法）。
+    async function request(method, path, body, o) {
+      o = o || {};
+      var auth = o.auth !== false;
+      var raw = !!o.raw;
+      var timeout = typeof o.timeout === 'number' ? o.timeout : DEFAULT_TIMEOUT;
+      // rawBody 与 JSON body 互斥；同时给出时以 rawBody 为准。
+      var hasRawBody = o.rawBody !== undefined && o.rawBody !== null;
+
+      var headers = {
+        'X-KD-Device': deviceId,
+        'Content-Type': hasRawBody ? 'application/octet-stream' : 'application/json'
+      };
+      var token = getToken();
+      if (auth && token) {
+        headers.Authorization = 'Bearer ' + token;
+      }
+
+      var init = { method: method, headers: headers, cache: 'no-store' };
+      if (hasRawBody) {
+        // 直接使用原始字节，不做 JSON.stringify。
+        init.body = toArrayBuffer(o.rawBody);
+      } else if (body !== undefined && body !== null) {
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+      }
+
+      var controller = null;
+      var timer = null;
+      var timeoutPromise = null;
+      if (timeout > 0) {
+        if (AbortCtl) {
+          controller = new AbortCtl();
+          init.signal = controller.signal;
+        }
+        timeoutPromise = new Promise(function (_, reject) {
+          timer = setTimeout(function () {
+            if (controller) {
+              try { controller.abort(); } catch (e) { /* 忽略 */ }
+            }
+            reject(apiError(0, 'NETWORK', '请求超时'));
+          }, timeout);
+        });
+      }
+
+      var res;
+      try {
+        var pending = fetchFn(fullURL(path), init);
+        res = timeoutPromise ? await Promise.race([pending, timeoutPromise]) : await pending;
+      } catch (e) {
+        if (e && e.name === 'KDApiError') throw e;
+        throw apiError(0, 'NETWORK', '无法连接服务端');
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+
+      var status = res.status;
+
+      // 204 无响应体。
+      if (status === 204) {
+        await maybeRefresh(path, auth);
+        return null;
+      }
+
+      if (!res.ok) {
+        var data = null;
+        try {
+          var errText = await res.text();
+          data = errText ? JSON.parse(errText) : null;
+        } catch (e) {
+          data = null;
+        }
+        var errObj = data && data.error ? data.error : null;
+        var code = (errObj && errObj.code) ? errObj.code : ('HTTP_' + status);
+        var message = (errObj && errObj.message) ? errObj.message : (res.statusText || code);
+        var retryAfter = errObj && errObj.retryAfter !== undefined
+          ? errObj.retryAfter
+          : (data && data.retryAfter !== undefined ? data.retryAfter : undefined);
+        if (status === 401 && auth && getToken() && onUnauthorized) {
+          try { onUnauthorized(); } catch (e) { /* 回调异常不影响原错误 */ }
+        }
+        throw apiError(status, code, message, retryAfter);
+      }
+
+      if (raw) {
+        var buf = await res.arrayBuffer();
+        await maybeRefresh(path, auth);
+        return buf;
+      }
+
+      var text = await res.text();
+      var parsed = null;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch (e) {
+          throw apiError(status, 'BAD_JSON', '响应不是合法 JSON');
+        }
+      }
+
+      // init/login/recover/token refresh 均返回 {token, expiresAt}。
+      if (parsed && typeof parsed === 'object' &&
+          typeof parsed.token === 'string' && parsed.token) {
+        setToken(parsed.token);
+        if (typeof parsed.expiresAt === 'number') {
+          expiresAt = parsed.expiresAt;
+        }
+      }
+
+      await maybeRefresh(path, auth);
+      return parsed;
+    }
+
+    // 令牌剩余有效期不足 24 小时时，静默续签一次。
+    async function maybeRefresh(path, auth) {
+      if (!auth || path === '/token/refresh') return;
+      if (!expiresAt) return;
+      if (Date.now() < expiresAt - DAY_MS) return;
+      if (!getToken()) return;
+      if (!refreshing) {
+        refreshing = request('POST', '/token/refresh', undefined, {
+          auth: true, timeout: DEFAULT_TIMEOUT
+        }).catch(function () {
+          // 静默续签失败不影响业务请求；401 时由 onUnauthorized 处理。
+          return null;
+        }).then(function (v) {
+          refreshing = null;
+          return v;
+        });
+      }
+      await refreshing;
+    }
+
+    return {
+      call: function (method, path, body, options) {
+        return request(method, path, body, options || {});
+      },
+      // 供逻辑模块清空/读取令牌（vault.lock 使用）；不改变 call 的签名。
+      getToken: getToken,
+      setToken: setToken
+    };
+  }
+
+  var api = { create: create, KDApiError: apiError };
+  root.KDApi = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ==== 来源：app/web/shared/psl.js ====
+/**
+ * 密钥坞 KeyDock · 公共后缀识别 psl.js
+ *
+ * 提供一个精简版公共后缀表与 baseDomain(host)：
+ *   - 浏览器脚本可直接 <script> 加载，得到 window.KDPsl；
+ *   - 油猴脚本构建时拼接；
+ *   - Node 18+ 通过 require() 使用。
+ *
+ * 后缀表来源：Mozilla Public Suffix List（https://publicsuffix.org/）精简，
+ * 原数据以 MPL-2.0 许可发布（https://mozilla.org/MPL/2.0/）。
+ * 仅保留本项目需要用到的通用顶级域、常见国家和地区二级后缀、中国省级后缀与常见托管域名。
+ */
+(function (root) {
+  'use strict';
+
+  // 内置公共后缀（只读）。为此处的“后缀”本身也是可注册域名，
+  // 例如 com.cn 的主域名就是 com.cn，而 a.com.cn 的主域名是 a.com.cn。
+  var SUFFIXES = [
+    // 通用顶级域
+    'com', 'net', 'org', 'info', 'biz', 'xyz', 'top', 'io', 'dev', 'app',
+    'cn', 'edu', 'gov', 'mil', 'int', 'arpa', 'name', 'pro', 'mobi', 'asia',
+    'online', 'site', 'store', 'tech', 'cloud', 'ai', 'me', 'tv', 'cc', 'ws',
+    'vip', 'club', 'shop', 'space', 'website', 'live', 'life', 'world', 'today',
+    'news', 'blog', 'link', 'click', 'run', 'fun', 'icu', 'lol', 'love', 'work',
+    'art', 'design', 'email', 'group', 'team', 'digital', 'media', 'agency',
+    'studio', 'network', 'systems', 'solutions', 'services', 'software', 'codes',
+    'page', 'wiki', 'host', 'global', 'zone', 'center', 'company', 'finance',
+    'bank', 'insurance', 'capital', 'money', 'exchange', 'market', 'trading',
+    'properties', 'estate', 'rentals', 'casa', 'land', 'farm', 'garden', 'city',
+    'town', 'house', 'homes', 'expert', 'guru', 'ninja', 'rocks', 'cool', 'best',
+    'plus', 'one', 'now', 'press', 'review', 'reviews', 'science', 'education',
+    'school', 'academy', 'university', 'college', 'institute', 'foundation',
+    'charity', 'care', 'health', 'clinic', 'hospital', 'doctor', 'dental',
+    'pharmacy', 'fitness', 'gym', 'yoga', 'travel', 'tours', 'hotel', 'hotels',
+    'restaurant', 'cafe', 'bar', 'pub', 'beer', 'wine', 'food', 'kitchen',
+    'recipes', 'menu', 'catering', 'coffee', 'tea', 'organic', 'green', 'eco',
+    'energy', 'solar', 'power', 'engineering', 'construction', 'builders',
+    'contractors', 'plumbing', 'electrician', 'cleaning', 'repair', 'glass',
+    'furniture', 'lighting', 'paint', 'tools', 'equipment', 'supply', 'supplies',
+    'parts', 'auto', 'cars', 'motorcycle', 'bike', 'boats', 'yachts', 'flights',
+    'taxi', 'limo', 'rent', 'realtor', 'realty', 'flowers', 'gifts', 'jewelry',
+    'watches', 'shoes', 'clothing', 'fashion', 'beauty', 'hair', 'skin',
+    'makeup', 'perfume', 'toys', 'games', 'play', 'sports', 'soccer',
+    'basketball', 'tennis', 'golf', 'fishing', 'hockey', 'cricket', 'rugby',
+    'racing', 'dance', 'music', 'band', 'video', 'photo', 'photography',
+    'graphics', 'gallery', 'museum', 'theater', 'theatre', 'cinema', 'movie',
+    'film', 'radio', 'book', 'books', 'library', 'courses', 'training',
+    'degree', 'math', 'physics', 'chemistry', 'biology', 'medicine', 'credit',
+    'loans', 'mortgage', 'tax', 'accounting', 'legal', 'lawyer', 'attorney',
+    'law', 'police', 'fire', 'security', 'protection', 'alarm', 'locksmith',
+    'moving', 'storage', 'shipping', 'logistics', 'delivery', 'courier',
+    'express', 'transport', 'truck', 'freight', 'cargo', 'export', 'import',
+    'trade', 'business', 'enterprise', 'industries', 'industrial',
+    'manufacturing', 'factory', 'consulting', 'management', 'marketing',
+    'advertising', 'productions', 'communications', 'support', 'help', 'guide',
+    'tips', 'deals', 'sale', 'market', 'mall', 'outlet', 'discount', 'coupon',
+    'free', 'cheap',
+
+    // 中国：类别域与 34 个省级后缀
+    'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+    'bj.cn', 'tj.cn', 'he.cn', 'sx.cn', 'nm.cn', 'ln.cn', 'jl.cn', 'hl.cn',
+    'sh.cn', 'js.cn', 'zj.cn', 'ah.cn', 'fj.cn', 'jx.cn', 'sd.cn', 'ha.cn',
+    'hb.cn', 'hn.cn', 'gd.cn', 'gx.cn', 'hi.cn', 'cq.cn', 'sc.cn', 'gz.cn',
+    'yn.cn', 'xz.cn', 'sn.cn', 'gs.cn', 'qh.cn', 'nx.cn', 'xj.cn',
+    'tw.cn', 'hk.cn', 'mo.cn',
+
+    // 常见国家和地区二级后缀
+    'com.hk', 'net.hk', 'org.hk', 'edu.hk', 'gov.hk',
+    'com.mo', 'com.tw', 'org.tw', 'net.tw', 'edu.tw', 'gov.tw',
+    'co.jp', 'or.jp', 'ne.jp', 'ac.jp', 'go.jp',
+    'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk',
+    'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au',
+    'co.nz', 'net.nz', 'org.nz', 'ac.nz',
+    'co.kr', 'or.kr', 'ne.kr', 'go.kr',
+    'com.sg', 'net.sg', 'org.sg', 'edu.sg', 'gov.sg',
+    'com.my', 'com.ph', 'com.vn', 'co.id', 'co.th', 'com.pk', 'com.bd',
+    'com.np', 'com.lk', 'com.sa', 'com.ae', 'com.eg', 'co.za', 'co.il',
+    'com.br', 'com.mx', 'com.ar', 'com.tr', 'com.ua', 'com.pl', 'co.in',
+    'net.in', 'org.in', 'gen.in', 'firm.in', 'ind.in',
+
+    // 常见托管/云平台域名（按需把整个二级域视作后缀）
+    'github.io', 'gitee.io', 'gitlab.io', 'vercel.app', 'netlify.app',
+    'pages.dev', 'workers.dev', 'herokuapp.com', 'firebaseapp.com',
+    'web.app', 'appspot.com', 'azurewebsites.net', 'blogspot.com'
+  ];
+
+  Object.freeze(SUFFIXES);
+  var SUFFIX_SET = Object.create(null);
+  for (var i = 0; i < SUFFIXES.length; i++) SUFFIX_SET[SUFFIXES[i]] = true;
+
+  // 构造统一错误对象。
+  function kdError(code, message) {
+    var err = new Error(message || code);
+    err.name = 'KDError';
+    err.code = code;
+    return err;
+  }
+
+  // 严格校验 IPv4：四段十进制，每段 0-255。
+  function isIPv4(s) {
+    var parts = s.split('.');
+    if (parts.length !== 4) return false;
+    for (var i = 0; i < 4; i++) {
+      if (!/^\d{1,3}$/.test(parts[i])) return false;
+      var n = Number(parts[i]);
+      if (n > 255) return false;
+    }
+    return true;
+  }
+
+  // 校验 IPv6：支持压缩写法 ::，不支持内嵌 IPv4 与 zone id。
+  function isIPv6(s) {
+    s = s.toLowerCase();
+    if (s.indexOf(':') < 0) return false;
+    if (s.indexOf('%') >= 0) return false;
+    if (s.indexOf(':::') >= 0) return false;
+
+    var parts = s.split('::');
+    if (parts.length > 2) return false;
+    var left = parts[0] === '' ? [] : parts[0].split(':');
+    var right = parts.length === 2 ? (parts[1] === '' ? [] : parts[1].split(':')) : [];
+    var total = left.length + right.length;
+
+    var all = left.concat(right);
+    for (var i = 0; i < all.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(all[i])) return false;
+    }
+    if (parts.length === 2) {
+      // 有 :: 时至少压缩一组，总组数不得超过 7。
+      return total <= 7;
+    }
+    return total === 8;
+  }
+
+  function isIP(host) {
+    if (typeof host !== 'string') return false;
+    var s = host.trim();
+    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.slice(1, -1);
+    return isIPv4(s) || isIPv6(s);
+  }
+
+  // 去掉端口：支持 host:port 与 [ipv6]:port；裸 IPv6 不当作端口处理。
+  function stripPort(host) {
+    if (host.charAt(0) === '[') {
+      var end = host.indexOf(']');
+      if (end < 0) throw kdError('BAD_HOST', 'IPv6 方括号不完整');
+      var inner = host.slice(1, end);
+      var rest = host.slice(end + 1);
+      if (rest !== '' && !/^:\d{1,5}$/.test(rest)) {
+        throw kdError('BAD_HOST', '主机名端口非法');
+      }
+      return inner;
+    }
+    if (isIPv6(host)) return host;
+    var idx = host.lastIndexOf(':');
+    if (idx >= 0) {
+      var port = host.slice(idx + 1);
+      var head = host.slice(0, idx);
+      if (/^\d{1,5}$/.test(port) && head.indexOf(':') < 0) return head;
+    }
+    return host;
+  }
+
+  // 取主域名：去端口、转小写、去结尾点；IP/单标签主机名原样返回；其余取「后缀 + 1 级」。
+  function baseDomain(host) {
+    if (typeof host !== 'string') throw kdError('BAD_HOST', '主机名必须为字符串');
+    var s = host.trim().toLowerCase();
+    if (s === '') throw kdError('BAD_HOST', '主机名不能为空');
+
+    s = stripPort(s);
+    // 去掉一个结尾的点（FQDN 写法）。
+    if (s.length > 1 && s.charAt(s.length - 1) === '.') s = s.slice(0, -1);
+    if (s === '') throw kdError('BAD_HOST', '主机名不能为空');
+
+    // IP 与单标签主机名（localhost、nas 等）原样返回。
+    if (isIP(s)) return s;
+    if (s.indexOf('.') < 0) return s;
+
+    // 本身是公共后缀时直接返回（如 com.cn）。
+    if (SUFFIX_SET[s]) return s;
+
+    var labels = s.split('.');
+    // 从最短后缀开始匹配，得到可注册后缀后返回「后缀 + 1 级」。
+    for (var i = 1; i < labels.length; i++) {
+      var suffix = labels.slice(i).join('.');
+      if (SUFFIX_SET[suffix]) {
+        return labels.slice(i - 1).join('.');
+      }
+    }
+    // 未知后缀：保守取最后两段。
+    return labels.slice(labels.length - 2).join('.');
+  }
+
+  var api = {
+    baseDomain: baseDomain,
+    isIP: isIP,
+    SUFFIXES: SUFFIXES
+  };
+
+  root.KDPsl = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ==== 来源：app/web/js/vault.js ====
+/**
+ * 密钥坞 KeyDock · 密码库逻辑模块 js/vault.js
+ *
+ * 管理后台与测试共用；不访问 document / window.localStorage，
+ * 令牌与网络由注入的 KDApi 客户端负责，时钟与迭代次数可注入。
+ */
+(function (root) {
+  'use strict';
+
+  var BAD_URL_RE = /^https?:\/\/[^\s/]+/i;
+  // 「永不保存」记录使用固定 AAD，防止与账号/分组密文互相挪用。
+  var NEVER_SAVE_AAD = 'keydock-never-save';
+
+  function kdError(code, message) {
+    var err = new Error(message || code);
+    err.name = 'KDError';
+    err.code = code;
+    return err;
+  }
+
+  function kdConflict(message) {
+    var err = new Error(message || '冲突');
+    err.name = 'KDConflict';
+    err.code = 'CONFLICT';
+    return err;
+  }
+
+  // 从网址中取主机名；URL 不可用时退回正则。
+  function hostOf(url) {
+    if (typeof url !== 'string') return '';
+    try {
+      if (typeof root.URL === 'function') {
+        return new root.URL(url).host;
+      }
+    } catch (e) { /* 继续用正则 */ }
+    var m = /^https?:\/\/([^\s/?#]+)/i.exec(url);
+    return m ? m[1].replace(/^.*@/, '') : '';
+  }
+
+  /**
+   * 创建密码库。
+   * @param {Object} opts {api, crypto, now, iter}
+   */
+  function create(opts) {
+    opts = opts || {};
+    var api = opts.api;
+    var C = opts.crypto || root.KDCrypto;
+    if (!api || typeof api.call !== 'function') throw new Error('KDVault: 缺少 api');
+    if (!C) throw new Error('KDVault: 缺少 crypto');
+    var now = typeof opts.now === 'function' ? opts.now : function () { return Date.now(); };
+    var iter = (opts.iter === undefined || opts.iter === null) ? C.KDF_ITER : opts.iter;
+
+    var state = 'unknown';
+    var vk = null;
+    var items = {};
+    var groups = {};
+    // 永不保存记录：id -> {id, host}；只保存在内存，重新解锁时从 sync 拉取。
+    var never = {};
+    var cursor = 0;
+    var lastSyncAt = 0;
+
+    function needUnlocked() {
+      if (state !== 'unlocked' || !vk) throw kdError('LOCKED', '密码库已锁定');
+    }
+
+    function resetCache() {
+      items = {};
+      groups = {};
+      never = {};
+      cursor = 0;
+      lastSyncAt = 0;
+    }
+
+    function randomId() {
+      var bytes = C.randomBytes(16);
+      return C.b64encode(bytes)
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    }
+
+    function publicItem(e) {
+      return {
+        id: e.id, rev: e.rev, updatedAt: e.updatedAt,
+        title: e.title || '', url: e.url || '', username: e.username || '',
+        password: e.password || '', groupId: e.groupId || ''
+      };
+    }
+
+    function publicDeleted(e) {
+      var it = publicItem(e);
+      it.deletedAt = e.deletedAt || 0;
+      return it;
+    }
+
+    // 把服务端 item 合并进内存缓存（解密失败时尽量保留旧明文）。
+    async function applyItem(it) {
+      var prev = items[it.id];
+      var entry = {
+        id: it.id, rev: it.rev, updatedAt: it.updatedAt,
+        deleted: !!it.deleted, deletedAt: it.deletedAt || 0,
+        title: prev ? prev.title : '', url: prev ? prev.url : '',
+        username: prev ? prev.username : '', password: prev ? prev.password : '',
+        groupId: prev ? prev.groupId : ''
+      };
+      if (it.cipher) {
+        try {
+          var plain = await C.decItem(vk, it.cipher, C.itemAAD(it.id, it.rev));
+          if (plain && typeof plain === 'object') {
+            entry.title = plain.title || '';
+            entry.url = plain.url || '';
+            entry.username = plain.username || '';
+            entry.password = plain.password || '';
+            entry.groupId = plain.groupId || '';
+          }
+        } catch (e) {
+          // 解不开时保留旧明文；删除条目通常无需解密。
+        }
+      }
+      items[it.id] = entry;
+    }
+
+    async function applyGroup(g) {
+      var prev = groups[g.id];
+      var entry = {
+        id: g.id, sort: g.sort, updatedAt: g.updatedAt,
+        deleted: !!g.deleted, name: prev ? prev.name : ''
+      };
+      if (g.cipher) {
+        try {
+          var plain = await C.decItem(vk, g.cipher, C.itemAAD(g.id, 1));
+          if (plain && typeof plain === 'object') entry.name = plain.name || '';
+        } catch (e) { /* 保留旧名称 */ }
+      }
+      groups[g.id] = entry;
+    }
+
+    // 主机名规范化：去掉首尾空白与 www. 前缀（与「永不保存」的 id 规则一致）。
+    function normalizeNeverHost(host) {
+      var h = String(host === undefined || host === null ? '' : host).trim();
+      h = h.replace(/^www\./i, '');
+      return h;
+    }
+
+    // id = 'ns-' + base64url(host)；base64 去填充，长度不足 8 位追加 '-pad'。
+    function newNeverId(host) {
+      var encoded = '';
+      if (typeof TextEncoder === 'function') {
+        var bytes = new TextEncoder().encode(host);
+        encoded = C.b64encode(bytes);
+      } else {
+        encoded = C.b64encode(new Uint8Array(0));
+      }
+      encoded = encoded.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      var id = 'ns-' + encoded;
+      // 服务端要求 8–64 位；超长主机名截断编码部分，避免超过上限。
+      if (id.length > 64) id = id.slice(0, 64);
+      while (id.length < 8) id += '-pad';
+      return id;
+    }
+
+    // 应用服务端下发的一条永不保存记录；解密失败只跳过该条。
+    async function applyNeverSave(n) {
+      if (!n || !n.id) return;
+      if (n.deleted) {
+        delete never[n.id];
+        return;
+      }
+      if (!n.cipher) {
+        delete never[n.id];
+        return;
+      }
+      try {
+        var plain = await C.decItem(vk, n.cipher, NEVER_SAVE_AAD);
+        var host = plain && typeof plain === 'object' ? normalizeNeverHost(plain.host) : '';
+        if (!host) {
+          delete never[n.id];
+          return;
+        }
+        never[n.id] = { id: String(n.id), host: host };
+      } catch (e) {
+        // AAD / 密文不符按「密文损坏」跳过，不中断整个列表。
+        console.warn('KDVault: 永不保存记录解密失败，已跳过', n.id);
+      }
+    }
+
+    function neverList() {
+      var out = [];
+      for (var key in never) {
+        if (!Object.prototype.hasOwnProperty.call(never, key)) continue;
+        out.push({ id: never[key].id, host: never[key].host });
+      }
+      out.sort(function (a, b) {
+        return a.host < b.host ? -1 : (a.host > b.host ? 1 : 0);
+      });
+      return out;
+    }
+
+    // 推送一条永不保存变更；失败时抛出，调用方不保留本地变更。
+    async function pushNeverSave(payload) {
+      var res = await api.call('POST', '/sync/push', { neverSave: [payload] });
+      var result = res && res.results && res.results[0];
+      if (!result) throw kdError('PUSH_FAILED', '服务端未返回推送结果');
+      if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
+        cursor = result.serverAt;
+      }
+      if (result.status === 'rejected') {
+        throw kdError(result.code || 'REJECTED', '推送被拒绝：' + (result.code || ''));
+      }
+      return result;
+    }
+
+    async function addNeverSave(host) {
+      needUnlocked();
+      var h = normalizeNeverHost(host);
+      if (!h) throw kdError('BAD_HOST', '网站主机名为空');
+      var id = newNeverId(h);
+      // 同 host 幂等：已存在直接返回，不重复推送。
+      if (never[id]) return { id: id, host: never[id].host };
+      var cipher = await C.encItem(vk, { host: h }, NEVER_SAVE_AAD);
+      await pushNeverSave({ id: id, cipher: cipher, deleted: false });
+      never[id] = { id: id, host: h };
+      return { id: id, host: h };
+    }
+
+    async function removeNeverSave(id) {
+      needUnlocked();
+      id = String(id === undefined || id === null ? '' : id);
+      if (!never[id]) throw kdError('NOT_FOUND', '该网站不在永不保存列表');
+      await pushNeverSave({ id: id, cipher: '', deleted: true });
+      delete never[id];
+    }
+
+    // 循环拉取直到 more=false。
+    async function sync() {
+      needUnlocked();
+      for (var loop = 0; loop < 1000; loop++) {
+        var res = await api.call('GET', '/sync?since=' + encodeURIComponent(String(cursor)));
+        if (!res) break;
+        var list = res.items || [];
+        for (var i = 0; i < list.length; i++) await applyItem(list[i]);
+        var glist = res.groups || [];
+        for (var j = 0; j < glist.length; j++) await applyGroup(glist[j]);
+        var nlist = res.neverSave || [];
+        for (var k = 0; k < nlist.length; k++) await applyNeverSave(nlist[k]);
+        var nextCursor = typeof res.cursor === 'number' ? res.cursor : cursor;
+        var prevCursor = cursor;
+        if (nextCursor > cursor) cursor = nextCursor;
+        if (!res.more) break;
+        if (cursor === prevCursor) {
+          // cursor 未前进且 more=true，避免死循环。
+          break;
+        }
+      }
+      lastSyncAt = now();
+    }
+
+    // 推送一条 item；superseded 时更新缓存并抛 KDConflict。
+    async function pushItem(payload, localEntry) {
+      var res = await api.call('POST', '/sync/push', { items: [payload] });
+      var result = res && res.results && res.results[0];
+      if (!result) throw kdError('PUSH_FAILED', '服务端未返回推送结果');
+      if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
+        cursor = result.serverAt;
+      }
+      if (result.status === 'rejected') {
+        throw kdError(result.code || 'REJECTED', '推送被拒绝：' + (result.code || ''));
+      }
+      if (result.status === 'superseded') {
+        if (result.current) await applyItem(result.current);
+        var err = kdConflict('该账号已在其他设备修改');
+        err.current = result.current || null;
+        throw err;
+      }
+      items[payload.id] = localEntry;
+      return localEntry;
+    }
+
+    // 推送一条 group；冲突时同样更新缓存并抛 KDConflict。
+    async function pushGroup(payload, localEntry) {
+      var res = await api.call('POST', '/sync/push', { groups: [payload] });
+      var result = res && res.results && res.results[0];
+      if (!result) throw kdError('PUSH_FAILED', '服务端未返回推送结果');
+      if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
+        cursor = result.serverAt;
+      }
+      if (result.status === 'rejected') {
+        throw kdError(result.code || 'REJECTED', '推送被拒绝：' + (result.code || ''));
+      }
+      if (result.status === 'superseded') {
+        if (result.current) await applyGroup(result.current);
+        throw kdConflict('该分组已在其他设备修改');
+      }
+      groups[payload.id] = localEntry;
+      return localEntry;
+    }
+
+    async function saveItem(input) {
+      needUnlocked();
+      input = input || {};
+      var url = String(input.url || '').trim();
+      if (!BAD_URL_RE.test(url)) throw kdError('BAD_URL', '网址必须以 http:// 或 https:// 开头');
+      var title = String(input.title || '').trim();
+      if (!title) title = hostOf(url);
+      var username = String(input.username || '');
+      var password = String(input.password || '');
+      var groupId = String(input.groupId || '');
+
+      var id = input.id ? String(input.id) : randomId();
+      var prev = input.id ? items[id] : null;
+      if (input.id && (!prev || prev.deleted)) throw kdError('NOT_FOUND', '账号不存在');
+      var rev = prev ? prev.rev + 1 : 1;
+      var updatedAt = now();
+      var plain = { title: title, url: url, username: username, password: password, groupId: groupId };
+      var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
+      var entry = {
+        id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        title: title, url: url, username: username, password: password, groupId: groupId
+      };
+      return pushItem({
+        id: id, cipher: cipher, rev: rev, updatedAt: updatedAt, deleted: false
+      }, entry).then(publicItem);
+    }
+
+    async function deleteItem(id) {
+      needUnlocked();
+      var prev = items[id];
+      if (!prev || prev.deleted) throw kdError('NOT_FOUND', '账号不存在');
+      var rev = prev.rev + 1;
+      var updatedAt = now();
+      var plain = {
+        title: prev.title, url: prev.url, username: prev.username,
+        password: prev.password, groupId: prev.groupId
+      };
+      var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
+      var entry = {
+        id: id, rev: rev, updatedAt: updatedAt, deleted: true, deletedAt: updatedAt,
+        title: prev.title, url: prev.url, username: prev.username,
+        password: prev.password, groupId: prev.groupId
+      };
+      await pushItem({ id: id, cipher: cipher, rev: rev, updatedAt: updatedAt, deleted: true }, entry);
+    }
+
+    async function undeleteItem(id) {
+      needUnlocked();
+      var prev = items[id];
+      if (!prev || !prev.deleted) throw kdError('NOT_FOUND', '已删除账号不存在');
+      var rev = prev.rev + 1;
+      var updatedAt = now();
+      var plain = {
+        title: prev.title, url: prev.url, username: prev.username,
+        password: prev.password, groupId: prev.groupId
+      };
+      var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
+      var entry = {
+        id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        title: prev.title, url: prev.url, username: prev.username,
+        password: prev.password, groupId: prev.groupId
+      };
+      await pushItem({ id: id, cipher: cipher, rev: rev, updatedAt: updatedAt, deleted: false }, entry);
+    }
+
+    async function saveGroup(input) {
+      needUnlocked();
+      input = input || {};
+      var name = String(input.name || '').trim();
+      if (name.length < 1 || name.length > 20) {
+        throw kdError('BAD_GROUP_NAME', '分组名称须为 1–20 个字符');
+      }
+      var id = input.id ? String(input.id) : randomId();
+      var prev = input.id ? groups[id] : null;
+      if (input.id && (!prev || prev.deleted)) throw kdError('NOT_FOUND', '分组不存在');
+      for (var key in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+        var g = groups[key];
+        if (g.deleted || g.id === id) continue;
+        if (g.name === name) throw kdError('DUP_GROUP_NAME', '已有同名分组');
+      }
+      var sort = prev ? prev.sort : nextGroupSort();
+      var updatedAt = now();
+      var cipher = await C.encItem(vk, { name: name }, C.itemAAD(id, 1));
+      var entry = { id: id, name: name, sort: sort, updatedAt: updatedAt, deleted: false };
+      await pushGroup({ id: id, cipher: cipher, sort: sort, updatedAt: updatedAt, deleted: false }, entry);
+      return { id: id, name: name, sort: sort };
+    }
+
+    function nextGroupSort() {
+      var max = 0;
+      for (var key in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+        if (groups[key].sort > max) max = groups[key].sort;
+      }
+      return max + 1;
+    }
+
+    async function deleteGroup(id) {
+      needUnlocked();
+      var g = groups[id];
+      if (!g || g.deleted) throw kdError('NOT_FOUND', '分组不存在');
+      // 先逐条把组内账号改为未分组（每条 rev+1 并推送）。
+      var list = [];
+      for (var key in items) {
+        if (!Object.prototype.hasOwnProperty.call(items, key)) continue;
+        if (!items[key].deleted && items[key].groupId === id) list.push(items[key]);
+      }
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        await saveItem({
+          id: it.id, title: it.title, url: it.url, username: it.username,
+          password: it.password, groupId: ''
+        });
+      }
+      var updatedAt = now();
+      var cipher = await C.encItem(vk, { name: g.name }, C.itemAAD(id, 1));
+      var entry = { id: id, name: g.name, sort: g.sort, updatedAt: updatedAt, deleted: true };
+      await pushGroup({ id: id, cipher: cipher, sort: g.sort, updatedAt: updatedAt, deleted: true }, entry);
+    }
+
+    async function history(id) {
+      needUnlocked();
+      var list = await api.call('GET', '/items/' + encodeURIComponent(id) + '/history');
+      list = list || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var he = list[i];
+        var row = {
+          historyId: he.id, replacedAt: he.replacedAt, reason: he.reason,
+          password: null, title: null, username: null, url: null
+        };
+        try {
+          var plain = await C.decItem(vk, he.cipher, C.itemAAD(id, he.rev));
+          if (plain && typeof plain === 'object') {
+            row.password = plain.password === undefined ? null : plain.password;
+            row.title = plain.title === undefined ? null : plain.title;
+            row.username = plain.username === undefined ? null : plain.username;
+            row.url = plain.url === undefined ? null : plain.url;
+          }
+        } catch (e) {
+          // 解不开的条目 password 保持 null。
+        }
+        out.push(row);
+      }
+      return out;
+    }
+
+    async function restoreHistory(id, historyId) {
+      needUnlocked();
+      var current = items[id];
+      if (!current || current.deleted) throw kdError('NOT_FOUND', '账号不存在');
+      var list = await api.call('GET', '/items/' + encodeURIComponent(id) + '/history');
+      list = list || [];
+      var he = null;
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].id) === String(historyId)) { he = list[i]; break; }
+      }
+      if (!he) throw kdError('NOT_FOUND', '历史版本不存在');
+      var plain;
+      try {
+        plain = await C.decItem(vk, he.cipher, C.itemAAD(id, he.rev));
+      } catch (e) {
+        throw kdError('DECRYPT_FAILED', '历史版本无法解密');
+      }
+      var rev = current.rev + 1;
+      var updatedAt = now();
+      var data = {
+        title: plain.title || '', url: plain.url || '',
+        username: plain.username || '', password: plain.password || '',
+        groupId: plain.groupId || ''
+      };
+      var cipher = await C.encItem(vk, data, C.itemAAD(id, rev));
+      await api.call('POST', '/items/' + encodeURIComponent(id) + '/restore', {
+        historyId: he.id, cipher: cipher, rev: rev, updatedAt: updatedAt
+      });
+      current.rev = rev;
+      current.updatedAt = updatedAt;
+      current.deleted = false;
+      current.deletedAt = 0;
+      current.title = data.title;
+      current.url = data.url;
+      current.username = data.username;
+      current.password = data.password;
+      current.groupId = data.groupId;
+      return publicItem(current);
+    }
+
+    function groupsList() {
+      var out = [];
+      for (var key in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+        var g = groups[key];
+        if (g.deleted) continue;
+        out.push({ id: g.id, name: g.name, sort: g.sort });
+      }
+      out.sort(function (a, b) {
+        if (a.sort !== b.sort) return a.sort - b.sort;
+        return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+      });
+      return out;
+    }
+
+    function activeItems() {
+      var out = [];
+      for (var key in items) {
+        if (!Object.prototype.hasOwnProperty.call(items, key)) continue;
+        if (!items[key].deleted) out.push(items[key]);
+      }
+      return out;
+    }
+
+    function filtered(query) {
+      query = query || {};
+      var group = query.group === undefined ? 'all' : String(query.group);
+      var q = String(query.q || '').trim().toLowerCase();
+      var out = [];
+      var list = activeItems();
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        if (group === 'none') {
+          if (it.groupId) continue;
+        } else if (group !== 'all' && it.groupId !== group) {
+          continue;
+        }
+        if (q) {
+          var hay = (it.title + '\n' + it.url + '\n' + it.username).toLowerCase();
+          if (hay.indexOf(q) < 0) continue;
+        }
+        out.push(it);
+      }
+      out.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+      return out.map(publicItem);
+    }
+
+    function counts() {
+      var result = { all: 0, none: 0 };
+      var list = groupsList();
+      for (var i = 0; i < list.length; i++) result[list[i].id] = 0;
+      var act = activeItems();
+      for (var j = 0; j < act.length; j++) {
+        var it = act[j];
+        result.all += 1;
+        if (!it.groupId) result.none += 1;
+        else if (Object.prototype.hasOwnProperty.call(result, it.groupId)) result[it.groupId] += 1;
+      }
+      return result;
+    }
+
+    function probe() {
+      if (state === 'unlocked') return Promise.resolve(state);
+      return api.call('GET', '/status', null, { auth: false }).then(function (res) {
+        state = (res && res.inited) ? 'locked' : 'uninit';
+        return state;
+      });
+    }
+
+    async function init(password, deviceName) {
+      var kdfSalt = C.randomBytes(C.SALT_LEN);
+      var rkSalt = C.randomBytes(C.SALT_LEN);
+      var vaultKey = await C.newVaultKey();
+      var mk = await C.deriveMaster(password, kdfSalt, iter);
+      var authKey = await C.deriveAuth(mk);
+      var wk = await C.deriveWrapKey(mk);
+      var wrappedVK = await C.wrapVK(wk, vaultKey);
+      var recoveryKey = C.newRecoveryKey();
+      var rkMk = await C.deriveFromRecovery(recoveryKey, rkSalt, iter);
+      var rkAuth = await C.deriveAuth(rkMk);
+      var rkWk = await C.deriveWrapKey(rkMk);
+      var wrappedVKRk = await C.wrapVK(rkWk, vaultKey);
+
+      await api.call('POST', '/init', {
+        kdfSalt: C.b64encode(kdfSalt),
+        kdfIter: iter,
+        authKey: C.b64encode(authKey),
+        wrappedVK: wrappedVK,
+        rkSalt: C.b64encode(rkSalt),
+        rkAuth: C.b64encode(rkAuth),
+        wrappedVKRk: wrappedVKRk,
+        deviceName: deviceName || ''
+      }, { auth: false });
+
+      vk = vaultKey;
+      resetCache();
+      state = 'unlocked';
+      lastSyncAt = now();
+      return { recoveryKey: recoveryKey };
+    }
+
+    async function unlock(password, deviceName) {
+      var pre = await api.call('GET', '/prelogin', null, { auth: false });
+      var kdfSalt = C.b64decode(pre.kdfSalt);
+      var mk = await C.deriveMaster(password, kdfSalt, pre.kdfIter);
+      var authKey = await C.deriveAuth(mk);
+      var wk = await C.deriveWrapKey(mk);
+      var res = await api.call('POST', '/login', {
+        authKey: C.b64encode(authKey),
+        deviceName: deviceName || ''
+      }, { auth: false });
+      var vaultKey = await C.unwrapVK(wk, res.wrappedVK);
+      vk = vaultKey;
+      resetCache();
+      state = 'unlocked';
+      await sync();
+      return true;
+    }
+
+    async function recover(recoveryKey, newPassword, deviceName) {
+      var pre = await api.call('GET', '/recover/prelogin', null, { auth: false });
+      var oldSalt = C.b64decode(pre.rkSalt);
+      var oldMk = await C.deriveFromRecovery(recoveryKey, oldSalt, pre.kdfIter);
+      var oldRkAuth = await C.deriveAuth(oldMk);
+      var oldRkWk = await C.deriveWrapKey(oldMk);
+      // recover/prelogin 返回当前 wrappedVKRk，用旧恢复密钥解出库密钥 VK。
+      // 解不开说明恢复密钥不正确（或密文损坏），统一按认证失败处理。
+      var vaultKey;
+      try {
+        vaultKey = await C.unwrapVK(oldRkWk, pre.wrappedVKRk);
+      } catch (e) {
+        throw kdError('AUTH_FAILED', '恢复密钥错误');
+      }
+
+      var kdfSalt = C.randomBytes(C.SALT_LEN);
+      var mk = await C.deriveMaster(newPassword, kdfSalt, pre.kdfIter);
+      var authKey = await C.deriveAuth(mk);
+      var wk = await C.deriveWrapKey(mk);
+      var wrappedVK = await C.wrapVK(wk, vaultKey);
+
+      var rkSalt = C.randomBytes(C.SALT_LEN);
+      var newRk = C.newRecoveryKey();
+      var rkMk = await C.deriveFromRecovery(newRk, rkSalt, pre.kdfIter);
+      var rkAuthNew = await C.deriveAuth(rkMk);
+      var rkWk = await C.deriveWrapKey(rkMk);
+      var wrappedVKRk = await C.wrapVK(rkWk, vaultKey);
+
+      await api.call('POST', '/recover', {
+        rkAuth: C.b64encode(oldRkAuth),
+        kdfSalt: C.b64encode(kdfSalt),
+        authKey: C.b64encode(authKey),
+        wrappedVK: wrappedVK,
+        rkSalt: C.b64encode(rkSalt),
+        rkAuthNew: C.b64encode(rkAuthNew),
+        wrappedVKRk: wrappedVKRk,
+        deviceName: deviceName || ''
+      }, { auth: false });
+
+      vk = vaultKey;
+      resetCache();
+      state = 'unlocked';
+      await sync();
+      return { recoveryKey: newRk };
+    }
+
+    // 修改主密码：验证旧密码 → rekey/begin → 用旧 VK 解密全部密文 →
+    // 生成新密钥与新恢复密钥 → 用新 VK 全量重加密 → rekey/commit。
+    // onStep({step,total?,done?,message}) 供 UI 渲染日志与进度。
+    async function changeMasterPassword(oldPw, newPw, onStep) {
+      needUnlocked();
+      var step = typeof onStep === 'function' ? onStep : function () {};
+
+      step({ step: 'verify', message: '验证当前主密码' });
+      var pre = await api.call('GET', '/prelogin', null, { auth: false });
+      var oldSalt = C.b64decode(pre.kdfSalt);
+      var oldMk = await C.deriveMaster(oldPw, oldSalt, pre.kdfIter);
+      var oldAuth = await C.deriveAuth(oldMk);
+
+      var begin;
+      try {
+        begin = await api.call('POST', '/rekey/begin', { authKey: C.b64encode(oldAuth) });
+      } catch (e) {
+        if (e && e.code === 'AUTH_FAILED') throw kdError('AUTH_FAILED', '当前主密码错误');
+        if (e && e.code === 'REKEY_IN_PROGRESS') {
+          throw kdError('REKEY_IN_PROGRESS', '已有进行中的修改，请 10 分钟后再试');
+        }
+        throw e;
+      }
+      if (!begin) throw kdError('REKEY_FAILED', '服务端未返回 rekey 数据');
+      step({ step: 'backup', message: '服务端自动备份 → ' + (begin.backup || '（未命名备份）') });
+
+      var oldVaultKey = vk;
+      var srcItems = begin.items || [];
+      var srcHistory = begin.history || [];
+      var srcGroups = begin.groups || [];
+      var srcNever = begin.neverSave || [];
+
+      // 先用旧库密钥解开全部密文（含已删除条目的密文与历史版本）。
+      var decItems = [];
+      var i;
+      for (i = 0; i < srcItems.length; i++) {
+        var it = srcItems[i];
+        var itemPlain = null;
+        if (it.cipher) itemPlain = await C.decItem(oldVaultKey, it.cipher, C.itemAAD(it.id, it.rev));
+        if (!itemPlain && !it.deleted) throw kdError('DECRYPT_FAILED', '账号密文无法解密：' + it.id);
+        decItems.push({ meta: it, plain: itemPlain });
+      }
+      var decHistory = [];
+      for (i = 0; i < srcHistory.length; i++) {
+        var he = srcHistory[i];
+        if (!he.cipher) throw kdError('DECRYPT_FAILED', '历史版本密文缺失：' + he.id);
+        var historyPlain = await C.decItem(oldVaultKey, he.cipher, C.itemAAD(he.itemId, he.rev));
+        decHistory.push({ meta: he, plain: historyPlain });
+      }
+      var decGroups = [];
+      for (i = 0; i < srcGroups.length; i++) {
+        var gr = srcGroups[i];
+        var groupPlain = null;
+        if (gr.cipher) groupPlain = await C.decItem(oldVaultKey, gr.cipher, C.itemAAD(gr.id, 1));
+        if (!groupPlain && !gr.deleted) throw kdError('DECRYPT_FAILED', '分组密文无法解密：' + gr.id);
+        decGroups.push({ meta: gr, plain: groupPlain });
+      }
+      var decNever = [];
+      for (i = 0; i < srcNever.length; i++) {
+        var nv = srcNever[i];
+        var neverPlain = null;
+        if (nv.cipher) neverPlain = await C.decItem(oldVaultKey, nv.cipher, NEVER_SAVE_AAD);
+        if (!neverPlain && !nv.deleted) throw kdError('DECRYPT_FAILED', '永不保存密文无法解密：' + nv.id);
+        decNever.push({ meta: nv, plain: neverPlain });
+      }
+
+      step({ step: 'keys', message: '生成新的库密钥' });
+      var kdfSalt = C.randomBytes(C.SALT_LEN);
+      var newVaultKey = await C.newVaultKey();
+      var mk = await C.deriveMaster(newPw, kdfSalt, pre.kdfIter);
+      var authKey = await C.deriveAuth(mk);
+      var wk = await C.deriveWrapKey(mk);
+      var wrappedVK = await C.wrapVK(wk, newVaultKey);
+      // 用户已裁决：修改主密码后恢复密钥换新，旧恢复密钥立即作废。
+      var rkSalt = C.randomBytes(C.SALT_LEN);
+      var recoveryKey = C.newRecoveryKey();
+      var rkMk = await C.deriveFromRecovery(recoveryKey, rkSalt, pre.kdfIter);
+      var rkAuth = await C.deriveAuth(rkMk);
+      var rkWk = await C.deriveWrapKey(rkMk);
+      var wrappedVKRk = await C.wrapVK(rkWk, newVaultKey);
+
+      var total = decItems.length + decHistory.length + decGroups.length + decNever.length;
+      step({
+        step: 'encrypt', total: total, done: 0,
+        message: '重新加密 ' + total + ' 条记录（含历史版本）…'
+      });
+      var done = 0;
+      async function tick() {
+        done += 1;
+        step({ step: 'encrypt', total: total, done: done });
+      }
+
+      var outItems = [];
+      for (i = 0; i < decItems.length; i++) {
+        var di = decItems[i];
+        // 已删除条目允许空密文；未删除条目必须能重新加密。
+        var itemCipher = di.plain
+          ? await C.encItem(newVaultKey, di.plain, C.itemAAD(di.meta.id, di.meta.rev))
+          : '';
+        outItems.push({ id: di.meta.id, cipher: itemCipher });
+        await tick();
+      }
+      var outHistory = [];
+      for (i = 0; i < decHistory.length; i++) {
+        var dh = decHistory[i];
+        outHistory.push({
+          id: dh.meta.id,
+          cipher: await C.encItem(newVaultKey, dh.plain, C.itemAAD(dh.meta.itemId, dh.meta.rev))
+        });
+        await tick();
+      }
+      var outGroups = [];
+      for (i = 0; i < decGroups.length; i++) {
+        var dg = decGroups[i];
+        var groupCipher = dg.plain
+          ? await C.encItem(newVaultKey, dg.plain, C.itemAAD(dg.meta.id, 1))
+          : '';
+        outGroups.push({ id: dg.meta.id, cipher: groupCipher });
+        await tick();
+      }
+      var outNever = [];
+      for (i = 0; i < decNever.length; i++) {
+        var dn = decNever[i];
+        var neverCipher = dn.plain ? await C.encItem(newVaultKey, dn.plain, NEVER_SAVE_AAD) : '';
+        outNever.push({ id: dn.meta.id, cipher: neverCipher });
+        await tick();
+      }
+
+      step({ step: 'commit', message: '提交（单个事务）' });
+      await api.call('POST', '/rekey/commit', {
+        rekeyId: begin.rekeyId,
+        vaultVersion: begin.vaultVersion,
+        vault: {
+          kdfSalt: C.b64encode(kdfSalt),
+          kdfIter: pre.kdfIter,
+          authKey: C.b64encode(authKey),
+          wrappedVK: wrappedVK,
+          rkSalt: C.b64encode(rkSalt),
+          rkAuth: C.b64encode(rkAuth),
+          wrappedVKRk: wrappedVKRk
+        },
+        items: outItems,
+        history: outHistory,
+        groups: outGroups,
+        neverSave: outNever
+      }, { timeout: 120000 });
+
+      // 本地缓存按新库密钥重建；cursor 保留，避免下次同步全量重拉。
+      function plainField(plain, prev, key, dflt) {
+        if (plain && plain[key] !== undefined && plain[key] !== null) return plain[key];
+        if (prev && prev[key] !== undefined && prev[key] !== null) return prev[key];
+        return dflt;
+      }
+      var newItems = {};
+      for (i = 0; i < decItems.length; i++) {
+        var mi = decItems[i];
+        var prevItem = items[mi.meta.id];
+        newItems[mi.meta.id] = {
+          id: mi.meta.id, rev: mi.meta.rev, updatedAt: mi.meta.updatedAt,
+          deleted: !!mi.meta.deleted, deletedAt: mi.meta.deletedAt || 0,
+          title: plainField(mi.plain, prevItem, 'title', ''),
+          url: plainField(mi.plain, prevItem, 'url', ''),
+          username: plainField(mi.plain, prevItem, 'username', ''),
+          password: plainField(mi.plain, prevItem, 'password', ''),
+          groupId: plainField(mi.plain, prevItem, 'groupId', '')
+        };
+      }
+      var newGroups = {};
+      for (i = 0; i < decGroups.length; i++) {
+        var mg = decGroups[i];
+        var prevGroup = groups[mg.meta.id];
+        newGroups[mg.meta.id] = {
+          id: mg.meta.id, sort: mg.meta.sort, updatedAt: mg.meta.updatedAt,
+          deleted: !!mg.meta.deleted,
+          name: plainField(mg.plain, prevGroup, 'name', '')
+        };
+      }
+      var newNever = {};
+      for (i = 0; i < decNever.length; i++) {
+        var mn = decNever[i];
+        if (mn.meta.deleted || !mn.plain) continue;
+        var mnHost = normalizeNeverHost(mn.plain.host);
+        if (mnHost) newNever[mn.meta.id] = { id: mn.meta.id, host: mnHost };
+      }
+
+      vk = newVaultKey;
+      items = newItems;
+      groups = newGroups;
+      never = newNever;
+      lastSyncAt = now();
+
+      step({ step: 'done', message: '其他设备的令牌已失效' });
+      // 新恢复密钥只通过返回值交给 UI 展示，不写入任何存储。
+      return { recoveryKey: recoveryKey };
+    }
+
+    function lock() {
+      state = 'locked';
+      vk = null;
+      resetCache();
+      if (typeof api.setToken === 'function') api.setToken('');
+    }
+
+    var vault = {
+      probe: probe,
+      init: init,
+      unlock: unlock,
+      recover: recover,
+      lock: lock,
+      sync: sync,
+      items: function () { needUnlocked(); return activeItems().map(publicItem); },
+      deleted: function () {
+        needUnlocked();
+        var out = [];
+        for (var key in items) {
+          if (!Object.prototype.hasOwnProperty.call(items, key)) continue;
+          if (items[key].deleted) out.push(publicDeleted(items[key]));
+        }
+        out.sort(function (a, b) { return b.deletedAt - a.deletedAt; });
+        return out;
+      },
+      groups: function () { needUnlocked(); return groupsList(); },
+      filter: function (query) { needUnlocked(); return filtered(query); },
+      counts: function () { needUnlocked(); return counts(); },
+      neverSave: function () { needUnlocked(); return neverList(); },
+      addNeverSave: addNeverSave,
+      removeNeverSave: removeNeverSave,
+      saveItem: saveItem,
+      deleteItem: deleteItem,
+      undeleteItem: undeleteItem,
+      saveGroup: saveGroup,
+      deleteGroup: deleteGroup,
+      history: history,
+      restoreHistory: restoreHistory,
+      changeMasterPassword: changeMasterPassword
+    };
+    Object.defineProperty(vault, 'state', {
+      enumerable: true,
+      get: function () { return state; }
+    });
+    return vault;
+  }
+
+  var KDVault = { create: create };
+  root.KDVault = KDVault;
+  if (typeof module !== 'undefined' && module.exports) module.exports = KDVault;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+
+(function () {
+  'use strict';
+
+  // 5a 只处理顶层页面；分步登录、iframe、会话共享在 5b/6 实现。
+  if (window.top !== window.self) return;
+
+  var API_BASE = '__KD_PUBLIC_URL__';
+  var VERSION = '__KD_VERSION__';
+  var DEVICE_KEY = 'keydock.device';
+  var TEST_PASSWORD = 'test-master-123';
+  var PANEL_HOST_ID = 'keydock-panel-host';
+
+  var root = typeof globalThis !== 'undefined' ? globalThis : window;
+  var C = root.KDCrypto;
+  var API = root.KDApi;
+  var VAULT = root.KDVault;
+  var PSL = root.KDPsl;
+  // 打包异常时静默退出，不影响任何网页。
+  if (!C || !API || !VAULT || !PSL) return;
+
+  var apiOrigin = '';
+  try { apiOrigin = new URL(API_BASE).origin; } catch (e) { return; }
+  // 管理后台自身的页面不注入脚本。
+  if (location.origin === apiOrigin) return;
+
+  var apiToken = '';
+  var api = null;
+  var vault = null;
+  var loading = null;
+  var syncing = null;
+  var lastHref = location.href;
+  var panel = null;
+
+  // ---------- 工具 ----------
+
+  function hostname() {
+    return String(location.hostname || '').toLowerCase();
+  }
+
+  function siteBase() {
+    try { return PSL.baseDomain(hostname()); } catch (e) { return hostname(); }
+  }
+
+  function isSecure() {
+    return window.isSecureContext === true;
+  }
+
+  function deviceId() {
+    var id = GM_getValue(DEVICE_KEY, '');
+    if (/^[A-Za-z0-9_-]{22,64}$/.test(id)) return id;
+    id = C.b64encode(C.randomBytes(16)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    GM_setValue(DEVICE_KEY, id);
+    return id;
+  }
+
+  function deviceName() {
+    var ua = navigator.userAgent || '';
+    var browser = /Edg\//.test(ua) ? 'Edge'
+      : (/Firefox\//.test(ua) ? 'Firefox' : (/Chrome\//.test(ua) ? 'Chrome' : '浏览器'));
+    return 'Windows · ' + browser;
+  }
+
+  // ---------- GM 传输适配（普通 fetch 不能跨源，必须走 GM_xmlhttpRequest） ----------
+
+  function gmFetch(input, init) {
+    var requestUrl;
+    try {
+      requestUrl = new URL(String(input), location.href);
+    } catch (e) {
+      return Promise.reject(new Error('KeyDock: 非法接口地址'));
+    }
+    if (requestUrl.origin !== apiOrigin || requestUrl.pathname.indexOf('/api/v1/') !== 0) {
+      return Promise.reject(new Error('KeyDock: 已阻止越界请求'));
+    }
+
+    return new Promise(function (resolve, reject) {
+      var headers = {};
+      var source = (init && init.headers) || {};
+      Object.keys(source).forEach(function (k) { headers[k] = source[k]; });
+
+      var request = GM_xmlhttpRequest({
+        method: (init && init.method) || 'GET',
+        url: requestUrl.href,
+        headers: headers,
+        data: init && init.body,
+        timeout: 15000,
+        anonymous: true,
+        responseType: 'text',
+        onload: function (res) {
+          var text = typeof res.responseText === 'string' ? res.responseText : '';
+          resolve({
+            ok: res.status >= 200 && res.status < 300,
+            status: res.status,
+            statusText: res.statusText || '',
+            text: function () { return Promise.resolve(text); },
+            arrayBuffer: function () { return Promise.resolve(new TextEncoder().encode(text).buffer); }
+          });
+        },
+        onerror: function () { reject(new Error('KeyDock: 网络错误')); },
+        ontimeout: function () { reject(new Error('KeyDock: 请求超时')); },
+        onabort: function () { reject(new Error('KeyDock: 请求已中止')); }
+      });
+
+      var signal = init && init.signal;
+      if (signal && request && typeof request.abort === 'function') {
+        if (signal.aborted) request.abort();
+        else signal.addEventListener('abort', function () { request.abort(); }, { once: true });
+      }
+    });
+  }
+
+  function ensureClients() {
+    if (vault) return;
+    api = API.create({
+      baseURL: API_BASE,
+      deviceId: deviceId(),
+      fetch: gmFetch,
+      getToken: function () { return apiToken; },
+      setToken: function (v) { apiToken = v || ''; },
+      onUnauthorized: function () { lockLocal(); }
+    });
+    vault = VAULT.create({ api: api, crypto: C });
+  }
+
+  function lockLocal() {
+    apiToken = '';
+    if (vault) vault.lock();
+  }
+
+  // ---------- 界面（closed Shadow DOM，隔离页面样式） ----------
+
+  var PANEL_CSS = [
+    ':host{all:initial}',
+    '.box{position:fixed;z-index:2147483647;top:16px;right:16px;width:min(360px,calc(100vw - 32px));',
+    'max-height:80vh;overflow:auto;box-sizing:border-box;padding:14px;border:1px solid #94a3b8;',
+    'border-radius:10px;background:#ffffff;color:#0f172a;box-shadow:0 8px 32px rgba(15,23,42,.18);',
+    'font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif}',
+    '.t{display:block;margin:0 0 8px;font-weight:600;font-size:14px}',
+    '.m{display:block;margin:0 0 10px;color:#475569;font-size:13px;word-break:break-all}',
+    '.e{display:block;margin:0 0 10px;color:#b91c1c;font-size:13px}',
+    'button{display:block;width:100%;margin:6px 0 0;padding:9px 10px;border:1px solid #94a3b8;',
+    'border-radius:6px;background:#ffffff;color:#0f172a;text-align:left;cursor:pointer;',
+    'font:14px system-ui,"Microsoft YaHei",sans-serif}',
+    'button:hover{background:#f1f5f9}',
+    'button.primary{background:#0f766e;border-color:#0f766e;color:#ffffff}',
+    'button.primary:hover{background:#115e59}',
+    'input{box-sizing:border-box;width:100%;margin:0 0 10px;padding:9px 10px;border:1px solid #94a3b8;',
+    'border-radius:6px;background:#ffffff;color:#0f172a;font:14px system-ui,"Microsoft YaHei",sans-serif}',
+    '.launcher{position:fixed;z-index:2147483646;right:16px;bottom:16px;width:auto;margin:0;',
+    'padding:9px 14px;border:1px solid #0f766e;border-radius:8px;background:#0f766e;color:#ffffff;',
+    'cursor:pointer;font:13px system-ui,"Microsoft YaHei",sans-serif}'
+  ].join('');
+
+  function closePanel() {
+    if (panel && panel.host && panel.host.parentNode) panel.host.parentNode.removeChild(panel.host);
+    panel = null;
+  }
+
+  // 打开面板；sh 为 closed shadow root，页面脚本无法读取其中内容。
+  function openPanel() {
+    closePanel();
+    var host = document.createElement('div');
+    host.id = PANEL_HOST_ID;
+    var sh = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent = PANEL_CSS;
+    sh.appendChild(style);
+    var box = document.createElement('div');
+    box.className = 'box';
+    sh.appendChild(box);
+    (document.body || document.documentElement).appendChild(host);
+    panel = { host: host, sh: sh, box: box };
+    return panel;
+  }
+
+  function addText(box, cls, text) {
+    var node = document.createElement('span');
+    node.className = cls;
+    node.textContent = text;
+    box.appendChild(node);
+    return node;
+  }
+
+  function addButton(box, text, handler, primary) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = text;
+    if (primary) btn.className = 'primary';
+    btn.addEventListener('click', function () {
+      try { handler(btn); } catch (e) { /* 页面异常不外泄 */ }
+    });
+    box.appendChild(btn);
+    return btn;
+  }
+
+  // HTTP 页面专用：小图标入口，点击后才解锁与填写。
+  var launcher = null;
+  function showLauncher() {
+    if (launcher && launcher.parentNode) return;
+    var host = document.createElement('div');
+    var sh = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent = PANEL_CSS;
+    sh.appendChild(style);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'launcher';
+    btn.textContent = '密钥坞';
+    btn.addEventListener('click', function () {
+      startFillFlow(true);
+    });
+    sh.appendChild(btn);
+    (document.body || document.documentElement).appendChild(host);
+    launcher = host;
+  }
+
+  // ---------- 解锁 ----------
+
+  var unlockedPromptCancel = null;
+
+  function showUnlockDialog(reason) {
+    return new Promise(function (resolve) {
+      var p = openPanel();
+      addText(p.box, 't', '解锁密钥坞');
+      if (reason) addText(p.box, 'm', reason);
+      var input = document.createElement('input');
+      input.type = 'password';
+      input.autocomplete = 'current-password';
+      input.placeholder = '主密码';
+      p.box.appendChild(input);
+      var errBox = addText(p.box, 'e', '');
+      var done = false;
+
+      function finish(ok, value) {
+        if (done) return;
+        done = true;
+        unlockedPromptCancel = null;
+        closePanel();
+        resolve(ok ? value : null);
+      }
+
+      // 供「测试：用测试主密码解锁」中断等待中的对话框。
+      unlockedPromptCancel = function () { finish(false, null); };
+
+      function submit() {
+        var pw = input.value;
+        if (!pw) { errBox.textContent = '请输入主密码'; return; }
+        input.value = '';
+        finish(true, pw);
+      }
+
+      addButton(p.box, '解锁', submit, true);
+      addButton(p.box, '取消', function () { finish(false, null); });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      });
+      setTimeout(function () { try { input.focus(); } catch (e) { /* 忽略 */ } }, 30);
+    });
+  }
+
+  function showMessage(text) {
+    var p = openPanel();
+    addText(p.box, 'm', text);
+    addButton(p.box, '知道了', closePanel, true);
+  }
+
+  // 保证已解锁且已拉取数据；并发调用复用同一个 Promise。
+  function ensureData(password) {
+    if (vault && vault.state === 'unlocked') return Promise.resolve(true);
+    if (loading) return loading;
+    ensureClients();
+    loading = (async function () {
+      var pw = password;
+      if (!pw) {
+        pw = await showUnlockDialog('解锁后才能读取本机解密出的账号；主密码不会离开这台电脑。');
+        if (!pw) return false;
+      }
+      var p = openPanel();
+      addText(p.box, 'm', '正在解锁并同步…（首次约 1 秒）');
+      try {
+        await vault.unlock(pw, deviceName()); // unlock 内部已包含一次 sync
+        closePanel();
+        return true;
+      } catch (e) {
+        closePanel();
+        lockLocal();
+        var code = e && e.code;
+        var msg = code === 'AUTH_FAILED' ? '主密码错误'
+          : (code === 'NETWORK' ? '无法连接密钥坞（NAS）'
+            : (code === 'LOCKED' ? '尝试过于频繁，请稍后再试' : '解锁失败'));
+        showMessage(msg + '；未读取或填写任何账号。');
+        return false;
+      } finally {
+        loading = null;
+      }
+    })();
+    return loading;
+  }
+
+  // ---------- 站点匹配 ----------
+
+  function itemHost(url) {
+    try { return new URL(String(url)).hostname.toLowerCase(); } catch (e) { return ''; }
+  }
+
+  function itemMatches(item) {
+    var h = itemHost(item.url);
+    if (!h) return false;
+    return PSL.baseDomain(h) === siteBase();
+  }
+
+  function matchingItems() {
+    return vault.items().filter(function (it) {
+      return it && it.username && it.password && itemMatches(it);
+    });
+  }
+
+  function neverSaved() {
+    var list = vault.neverSave();
+    return list.some(function (n) { return n.host === siteBase() || n.host === hostname(); });
+  }
+
+  // ---------- 表单识别与填写 ----------
+
+  function visible(el) {
+    if (!el || el.disabled || el.type === 'hidden' || el.readOnly) return false;
+    var style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    var rect = el.getBoundingClientRect();
+    return rect.width > 1 && rect.height > 1;
+  }
+
+  function textInputsIn(scope) {
+    var list = [];
+    var nodes = scope.querySelectorAll('input');
+    for (var i = 0; i < nodes.length; i++) {
+      var type = String(nodes[i].type || 'text').toLowerCase();
+      if ((type === 'text' || type === 'email' || type === 'tel') && visible(nodes[i])) {
+        list.push(nodes[i]);
+      }
+    }
+    return list;
+  }
+
+  // 返回 {form, username, password}；识别不出唯一登录表单时返回 null。
+  function findLoginForm() {
+    var pwds = [];
+    var all = document.querySelectorAll('input[type="password"]');
+    for (var i = 0; i < all.length; i++) {
+      if (visible(all[i])) pwds.push(all[i]);
+    }
+    if (pwds.length !== 1) return null; // 0 个或 2 个以上（注册/改密）都不处理
+
+    var password = pwds[0];
+    var form = password.form || password.closest('form');
+    if (!form) return null;
+    var autocomplete = String(password.getAttribute('autocomplete') || '').toLowerCase();
+    if (autocomplete === 'new-password') return null;
+
+    var texts = textInputsIn(form).filter(function (el) { return el !== password; });
+    // 密码框之后通常没有用户名；只取密码框之前的候选。
+    var before = texts.filter(function (el) {
+      return !!(password.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+    });
+    var pool = before.length ? before : texts;
+
+    var scored = pool.map(function (el) {
+      var name = String(el.getAttribute('name') || '').toLowerCase();
+      var id = String(el.id || '').toLowerCase();
+      var ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      var score = 0;
+      if (ac === 'username' || ac === 'email') score += 5;
+      if (/user|login|account|email|phone|mail/.test(name) || /user|login|account|email|phone|mail/.test(id)) score += 4;
+      if (String(el.type).toLowerCase() === 'email') score += 2;
+      return { el: el, score: score };
+    });
+    scored.sort(function (a, b) { return b.score - a.score; });
+    var username = scored.length ? scored[0].el : null;
+    if (username && username === password) username = null;
+    return { form: form, username: username, password: password };
+  }
+
+  function fillValue(input, value) {
+    var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (!desc || typeof desc.set !== 'function') return false;
+    desc.set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  // 只填不提交；不改页面样式、不弹「已填写」提示。
+  function fillAccount(account) {
+    var fields = findLoginForm();
+    if (!fields) { showMessage('没有找到唯一可见的用户名/密码输入框，未填写任何内容。'); return false; }
+    var ok = true;
+    if (fields.username && account.username) {
+      ok = fillValue(fields.username, account.username) && ok;
+    }
+    ok = fillValue(fields.password, account.password) && ok;
+    if (!ok) showMessage('当前浏览器无法安全写入该输入框，已放弃填写。');
+    return ok;
+  }
+
+  function showAccountList(items) {
+    var p = openPanel();
+    addText(p.box, 't', '选择要填入的账号');
+    if (!isSecure()) {
+      addText(p.box, 'm', '当前是 HTTP 页面：密码填入后页面自身可读，请确认站点可信。');
+    }
+    items.forEach(function (item) {
+      var label = (item.title || itemHost(item.url)) + ' · ' + item.username;
+      addButton(p.box, label, function () {
+        closePanel();
+        fillAccount(item);
+      });
+    });
+    addButton(p.box, '取消', closePanel);
+  }
+
+  // 自动填写（仅 HTTPS 站点）；HTTP 站点只显示入口图标。
+  async function autoFill() {
+    if (!isSecure()) { showLauncher(); return; }
+    var fields = findLoginForm();
+    if (!fields) return;
+
+    var ok = await ensureData();
+    if (!ok) return;
+    if (neverSaved()) return;
+
+    var items = matchingItems();
+    if (!items.length) return;
+    if (items.length === 1) {
+      fillAccount(items[0]);
+      return;
+    }
+    showAccountList(items);
+  }
+
+  function startFillFlow(fromLauncher) {
+    if (fromLauncher) closePanel();
+    (async function () {
+      var ok = await ensureData();
+      if (!ok) return;
+      var items = matchingItems();
+      if (!items.length) {
+        showMessage('此站点在密钥坞里没有匹配的账号。');
+        return;
+      }
+      if (items.length === 1) {
+        if (!fillAccount(items[0])) return;
+        return;
+      }
+      showAccountList(items);
+    })();
+  }
+
+  // ---------- 保存提示 ----------
+
+  var captured = null;
+
+  function captureFromEvent(target) {
+    var form = target && (target.form || target.closest ? target.closest('form') : null);
+    if (!form) return;
+    var fields = findLoginForm();
+    if (!fields || fields.form !== form) return;
+    var user = fields.username ? fields.username.value : '';
+    var pass = fields.password ? fields.password.value : '';
+    if (!pass) return;
+    captured = { form: form, username: String(user || ''), password: String(pass), at: Date.now() };
+  }
+
+  function maybePromptSave() {
+    if (!captured) return;
+    var snap = captured;
+    captured = null;
+    if (!snap.password) return;
+    if (Date.now() - snap.at > 15000) return;
+    if (!vault || vault.state !== 'unlocked') return;
+    if (neverSaved()) return;
+
+    var items = vault.items().filter(function (it) { return itemMatches(it); });
+    var existing = null;
+    for (var i = 0; i < items.length; i++) {
+      if (String(items[i].username) === snap.username) { existing = items[i]; break; }
+    }
+    if (existing && existing.password === snap.password) return; // 完全一致，不打扰
+
+    var p = openPanel();
+    addText(p.box, 't', existing ? '更新密钥坞里的密码？' : '保存到密钥坞？');
+    addText(p.box, 'm', hostname() + (snap.username ? ' · ' + snap.username : ''));
+    if (!isSecure()) {
+      addText(p.box, 'm', '当前是 HTTP 页面，密码在传输与页面中都可能被读取。');
+    }
+    var tmp = snap.password;
+    addButton(p.box, existing ? '更新' : '保存', function () {
+      (async function () {
+        try {
+          await vault.saveItem({
+            id: existing ? existing.id : undefined,
+            url: location.origin + location.pathname,
+            title: document.title || hostname(),
+            username: snap.username,
+            password: tmp
+          });
+          closePanel();
+          showMessage('已加密保存到密钥坞。');
+        } catch (e) {
+          closePanel();
+          showMessage('保存失败：' + (e && e.message ? e.message : '未知错误'));
+        }
+      })();
+    }, true);
+    addButton(p.box, '不保存', closePanel);
+    addButton(p.box, '此网站永不保存', function () {
+      (async function () {
+        try { await vault.addNeverSave(siteBase()); } catch (e) { /* 失败也不影响本次选择 */ }
+        closePanel();
+      })();
+    });
+  }
+
+  function onDocumentSubmit(e) {
+    captureFromEvent(e.target);
+    setTimeout(maybePromptSave, 700);
+  }
+
+  function onClickCapture(e) {
+    var el = e.target;
+    if (!el || !el.closest) return;
+    var btn = el.closest('button, input[type="submit"], input[type="button"]');
+    if (!btn) return;
+    captureFromEvent(btn);
+    setTimeout(maybePromptSave, 700);
+  }
+
+  function onKeydownCapture(e) {
+    if (e.key !== 'Enter') return;
+    captureFromEvent(e.target);
+    setTimeout(maybePromptSave, 700);
+  }
+
+  // ---------- 菜单与初始化 ----------
+
+  function registerMenu() {
+    if (typeof GM_registerMenuCommand !== 'function') return;
+    GM_registerMenuCommand('密钥坞：填入账号', function () { startFillFlow(true); });
+    GM_registerMenuCommand('密钥坞：立即锁定', function () {
+      lockLocal();
+      showMessage('已锁定，本页内存中的密钥已清除。');
+    });
+    GM_registerMenuCommand('密钥坞：立即同步', function () {
+      if (!vault || vault.state !== 'unlocked') { showMessage('请先解锁。'); return; }
+      if (syncing) return;
+      syncing = vault.sync().then(function () {
+        syncing = null;
+        showMessage('同步完成。');
+      }, function (e) {
+        syncing = null;
+        showMessage('同步失败：' + (e && e.code === 'NETWORK' ? '无法连接 NAS' : '请稍后再试'));
+      });
+    });
+    GM_registerMenuCommand('密钥坞：打开管理后台', function () {
+      window.open(API_BASE, '_blank', 'noopener');
+    });
+    // 仅本机测试页可用：一键使用测试主密码，避免手动输入。
+    if (hostname() === '127.0.0.1' || hostname() === 'localhost') {
+      GM_registerMenuCommand('测试：用测试主密码解锁', function () {
+        if (unlockedPromptCancel) unlockedPromptCancel();
+        var wait = loading || Promise.resolve(false);
+        wait.then(function () { return ensureData(TEST_PASSWORD); }).then(function (ok) {
+          if (!ok) return;
+          autoFill();
+        });
+      });
+    }
+  }
+
+  function boot() {
+    ensureClients();
+    registerMenu();
+    document.addEventListener('submit', onDocumentSubmit, true);
+    document.addEventListener('click', onClickCapture, true);
+    document.addEventListener('keydown', onKeydownCapture, true);
+
+    // 单页应用路由变化后重试识别。
+    setInterval(function () {
+      if (location.href === lastHref) return;
+      lastHref = location.href;
+      closePanel();
+      setTimeout(autoFill, 600);
+    }, 1500);
+
+    if (!isSecure()) showLauncher();
+    setTimeout(autoFill, 300);
+    setTimeout(autoFill, 1800);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDock 测试 · 普通登录</title>
+<style>
+  body{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:40px}
+  .card{max-width:380px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
+  h1{font-size:18px;margin:0 0 16px}
+  label{display:block;font-size:13px;color:#475569;margin:12px 0 4px}
+  input{box-sizing:border-box;width:100%;padding:9px 10px;border:1px solid #94a3b8;border-radius:6px;font:inherit}
+  button{width:100%;margin-top:18px;padding:10px;border:1px solid #0f766e;border-radius:6px;background:#0f766e;color:#fff;font:inherit;cursor:pointer}
+  .tip{margin:18px 0 0;font-size:12px;color:#64748b;word-break:break-all}
+  #out{margin-top:12px;font-size:13px;color:#0f766e;min-height:20px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>普通登录页（单账号自动填）</h1>
+  <form id="login" method="post" action="/forms/basic.html">
+    <label for="username">用户名</label>
+    <input id="username" name="username" type="text" autocomplete="username">
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <button type="submit">登录</button>
+  </form>
+  <div id="out"></div>
+  <p class="tip">地址：<span id="here"></span></p>
+</div>
+<script>
+  document.getElementById('here').textContent = location.href;
+  document.getElementById('login').addEventListener('submit', function (e) {
+    e.preventDefault(); // 测试页不真正提交，便于观察保存提示
+    document.getElementById('out').textContent =
+      '已提交（仅测试）：' + (document.getElementById('username').value || '(空)');
+  });
+</script>
+</body>
+</html>

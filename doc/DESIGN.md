@@ -35,7 +35,7 @@
 │  Tampermonkey: keydock.user.js                       │
 │   ├ 登录表单识别（同页 / 分步 / iframe）             │
 │   ├ 保存提示弹窗、填写选择列表（Shadow DOM 隔离样式）│
-│   ├ crypto 模块（PBKDF2 + AES-GCM，Web Crypto）      │
+│   ├ crypto 模块（PBKDF2+AES-GCM：原生/纯 JS 双后端） │
 │   └ 本地密文缓存 + 离线队列（GM_setValue）           │
 │                │ GM_xmlhttpRequest（HTTPS，令牌）     │
 └────────────────┼─────────────────────────────────────┘
@@ -61,7 +61,7 @@
 | 数据库 | SQLite（`modernc.org/sqlite`，纯 Go，BSD） | 免 CGO，备份即复制文件（用 `VACUUM INTO` 保证一致性） |
 | 路由 | Go 标准库 `net/http`（1.22 路由） | 零第三方依赖 |
 | 前端 | 原生 HTML / CSS / JS（ES2020） | 无框架、无构建工具，`go:embed` 打包 |
-| 加密 | 浏览器 Web Crypto | PBKDF2-SHA256 600,000 次 + AES-256-GCM + HKDF |
+| 加密 | 原生 Web Crypto + 纯 JS 后端（`@noble/hashes 1.8.0`、`@noble/ciphers 1.3.0`，均 MIT） | PBKDF2-SHA256 600,000 次 + HKDF + AES-256-GCM；HTTP 页面没有 `crypto.subtle` 时用纯 JS 后端，密文格式与后台一致 |
 | 油猴 | Tampermonkey | `GM_xmlhttpRequest`、`GM_setValue`、`GM_registerMenuCommand` |
 | 部署 | Docker（`linux/amd64`）+ compose | 镜像 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`（私有） |
 | 构建 | WSL `lxsyzd`，目录 `/mnt/e/app/password` | 国内源（goproxy.cn） |
@@ -138,8 +138,34 @@ Tampermonkey 脚本在每个标签页、每个 iframe 中各自运行一份，�
 - 管理后台响应头：严格 CSP（仅同源脚本）、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。
 - 接口 CORS：只允许管理后台同源；油猴脚本用 `GM_xmlhttpRequest` 不受 CORS 限制。脚本 `@connect` 只声明 NAS 域名。
 - 弹窗在 Shadow DOM（closed）中渲染，网页脚本读不到。
-- 防钓鱼：只在 `https` 页面或内网 IP/localhost 自动填写；隐藏或不可见的密码框不自动填；iframe 中的登录框只在 iframe 主域与顶层页面主域相同时自动填，不同时改为点击选择。
+- 防钓鱼：隐藏或不可见的密码框不自动填；iframe 中的登录框只在 iframe 主域与顶层页面主域相同时自动填，不同时改为点击选择。HTTP 站点的填写授权策略待确认，见 4.10。
 - 日志中禁止出现密文、令牌、AuthKey。
+
+### 4.9 加密实现后端（2026-12-13 确认）
+
+浏览器只在安全上下文（HTTPS、localhost）暴露 `crypto.subtle`，普通 HTTP 页面即使脚本跑在 Tampermonkey 沙箱里也没有。2026-12-13 在 Edge 151 + Tampermonkey 5.5.1 实测：
+
+| 项 | HTTP 页面 | HTTPS 页面 |
+|---|---|---|
+| `isSecureContext` | false | true |
+| 沙箱内 `crypto.subtle` | undefined | 可用 |
+| 原生 WebCrypto PBKDF2 60 万次 | 不可用 | 84–195 ms |
+| 纯 JS PBKDF2 60 万次 | 1195 ms | 1216 ms |
+| 纯 JS AES-256-GCM 加+解密 | 1.4 ms | 1.4 ms |
+
+决定（用户裁决）：**油猴脚本统一使用纯 JS 后端**，不按页面 scheme 分叉实现。
+
+- 依赖：`@noble/hashes 1.8.0`（pbkdf2、sha2、hmac、utils、crypto、_assert）与 `@noble/ciphers 1.3.0`（aes、utils、_polyval、crypto、_assert），均 MIT、零依赖，原样入库到 `userscript/vendor/noble/` 并在构建时拼接；不改算法、不裁剪参数。
+- 算法参数不变：PBKDF2-SHA256 60 万次、HKDF-SHA256（`keydock-auth-v1` / `keydock-wrap-v1`）、AES-256-GCM 12 字节 IV、密文 `{v:1, iv, ct}`。
+- 管理后台仍用原生 Web Crypto；两种后端必须产出逐字节一致的派生值与密文，由同一组测试向量与双向解密用例保证。
+- 随机数只用 `crypto.getRandomValues`（HTTP 页面同样可用），禁止 `Math.random`。
+- 解锁每会话一次，脚本显示「正在解锁」进度；失败一律 fail closed，不降级迭代次数或算法。
+
+### 4.10 HTTP 站点的填写授权（2026-12-13 确认）
+
+纯 JS 后端让 HTTP 站点「技术上可填」，但 HTTP 页面会把填入的密码暴露给页面脚本与网络攻击者（详见交接文档第 6 节）。
+
+决定（用户裁决）：**HTTP 站点一律不自动填写**——只在页面显示 KeyDock 小图标，用户点开并选定账号后才填入，并在弹窗内保留醒目的风险提示。HTTPS 站点仍按 6.3 规则：单账号自动填、多账号弹列表。
 
 ## 5. 数据结构（服务端 SQLite）
 
@@ -255,10 +281,13 @@ password/
 │   ├── internal/           api、store、backup、auth、tlsreload
 │   └── web/                管理后台静态文件（go:embed）
 │       └── shared/crypto.js 与油猴脚本共用的加密模块
-├── userscript/             油猴脚本源码（构建时拼接 crypto.js、注入版本号）
+├── userscript/             油猴脚本源码（构建时拼接 shared 与 vendor、注入版本号）
+│   ├── keydock.user.js     脚本模板（含 __KD_* 占位符与 // __KEYDOCK_BUNDLED_MODULES__ 拼接标记）
+│   ├── crypto-pure.js      纯 JS 加密后端（与 shared/crypto.js 同接口，密钥用字节句柄）
+│   └── vendor/noble/       纯 JS 加密库（@noble/hashes 1.8.0、@noble/ciphers 1.3.0，MIT）
 ├── deploy/                 docker-compose.yml、.env.example
-├── scripts/                build.sh、push.sh
-├── test/                   Go 单元测试、加密模块测试、浏览器测试页
+├── scripts/                build.sh、push.sh、gen_userscript.sh
+├── test/                   Go 单元测试、加密模块测试、serve_forms.mjs 与 forms/ 测试页
 ├── prototype/              已确认的 demo
 ├── doc/                    DESIGN.md、PROJECT.md、PROJECT_STATE.md、DEPLOY.md
 ├── Dockerfile
@@ -318,7 +347,8 @@ services:
 - 路径处理（备份目录）防越界。
 - SQL 全部参数化。
 - 日志脱敏检查。
-- 依赖：Go 侧仅 `modernc.org/sqlite`；前端零依赖。
+- 依赖：Go 侧仅 `modernc.org/sqlite`；前端零依赖；油猴脚本只额外携带 vendored 的 `@noble` 纯 JS 加密库（MIT，版本固定，LICENSE 一并入库）。
+- 纯 JS 后端不得自写密码算法、不得改小迭代次数；原生与纯 JS 两路必须共用同一组测试向量并断言输出逐字节一致。
 
 ## 13. 界面
 
@@ -345,7 +375,7 @@ services:
 | 2 | 服务端：初始化/登录/令牌/条目/历史/同步接口 | Go 单元测试 |
 | 3 | 管理后台：解锁、列表、编辑、分组、历史 | 可用后台 |
 | 4 | 管理后台：导入、设置、备份恢复、修改主密码、恢复密钥 | 可用后台 |
-| 5 | 油猴脚本：识别、保存、填写、分步、iframe | 脚本 |
+| 5 | 油猴脚本：纯 JS 加密后端、识别、保存、填写、分步、iframe | 脚本 |
 | 6 | 离线缓存与同步、冲突 | 脚本 |
 | 7 | 打包镜像、部署飞牛、九项验收 | v1.0.0 |
 
@@ -366,3 +396,5 @@ services:
 | 设计稿 | 2026-12-12 | 导入、设备、设置三页内容居中，最大宽度 980px |
 | 设计稿 | 2026-12-12 | 账号页去掉复制用户名/复制密码（及剪贴板清空），与其他页同宽居中；导航居中 |
 | 设计稿 | 2026-12-12 | 顶栏内容与页面同宽（980px）居中 |
+| 设计稿 | 2026-12-13 | 实测 HTTP 页面无 `crypto.subtle`；确认油猴脚本统一用纯 JS 加密后端（@noble，MIT），密文与后台互通；新增 4.9、4.10 |
+| 设计稿 | 2026-12-13 | 确认 HTTP 站点只做「点击后才填」，不自动填（4.10） |

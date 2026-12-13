@@ -1,4 +1,4 @@
-// Package userscript 负责打包探针脚本模板并注入占位符。
+// Package userscript 负责打包油猴脚本模板并注入占位符。
 package userscript
 
 import (
@@ -14,13 +14,13 @@ const (
 	VersionPlaceholder   = "__KD_VERSION__"
 )
 
-// rawScript 为编译期打包的探针脚本模板。
-// 由 scripts/gen_userscript.sh 从 userscript/probe.user.js 生成（副本入库）。
+// rawScript 为编译期打包的油猴脚本模板（含 vendor 加密库与共享模块）。
+// 由 scripts/gen_userscript.sh 从 userscript/keydock.user.js 拼接生成（副本入库）。
 //
-//go:embed embed/probe.user.js
+//go:embed embed/keydock.user.js
 var rawScript []byte
 
-// Raw 返回打包进二进制的探针脚本模板；未打包（文件为空）时返回空切片。
+// Raw 返回打包进二进制的油猴脚本模板；未打包（文件为空）时返回空切片。
 func Raw() []byte {
 	return rawScript
 }

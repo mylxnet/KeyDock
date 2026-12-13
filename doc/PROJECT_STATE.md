@@ -1,11 +1,12 @@
 # 密钥坞 KeyDock 项目状态 / 交接
 
-> 更新：2026-12-13 00:12 · by Mr lin · 维护者：AWS Quick（总负责与验收）
+> 更新：2026-12-13 22:40 · by Mr lin · 维护者：AWS Quick（总负责与验收）
 
 ## 当前版本
 
 - 版本：v1.0.0（开发中，`VERSION` 唯一来源）
-- 本地 git：`main`，7 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
+- 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
+- 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
 
 ## 已完成
@@ -19,7 +20,10 @@
 | 2b | 认证、令牌、限流锁定、恢复密钥、设备接口；修复迁移缺陷 | `987970d` |
 | 2c | 增量同步与冲突、历史版本、修改主密码（改前备份、写入锁） | `0b748fd` |
 | 2d | 定时备份、目录浏览与路径校验、备份列表、恢复与自动回滚；**服务端完成** | `8f08c4c` |
-| 3 | 管理后台前端第一部分：编码与测试已结束，**未验收、未提交**（29 个文件） | — |
+| 3 | 管理后台前端第一部分（列表、编辑、历史、导入导出） | 已提交 |
+| 4a | 导入预览与执行 | 已提交 |
+| 4b | 设备与设置页 | `ead39a7` |
+| 5a | 纯 JS 加密后端（@noble，MIT）+ 油猴脚本主体（解锁/识别/填入/选择/保存提示/HTTP 入口） | 本轮改动，待提交 |
 
 各阶段验收结论：`doc/tasks/stageN_acceptance.md`；状态流水：`doc/tasks/STATUS.md`。
 
@@ -38,6 +42,11 @@
 | 验收 404 误判 | 旧进程占端口 | `pgrep -x <二进制>` | 启动后核对 `/proc/<pid>/environ` |
 | goproxy.cn 一度证书不匹配 | 网络临时问题 | 阿里云 + goproxy.cn 双源 | — |
 | WSL 连接器超时 | 单命令 > 5 分钟 | 长任务后台运行、分段取结果 | — |
+| HTTP 页面脚本里 `crypto.subtle` 为 undefined | 浏览器只对安全上下文暴露 Web Crypto（Edge 151 + TM 5.5.1 实测 HTTP 页面 `isSecureContext=false`） | 脚本统一改纯 JS 后端（@noble/hashes 1.8.0、@noble/ciphers 1.3.0，MIT），见 DESIGN 4.9 | 沙箱能力必须实测，不能凭经验 |
+| 装好脚本后页面无任何 UI | Tampermonkey `@grant` 把脚本包进函数作用域，vendor 的 `var KDNoble` 不是全局属性，`crypto-pure` 抛「缺少加密束」 | `crypto-pure` 同时查局部与全局；`gen_userscript.sh` 在 vendor 后补 `globalThis.KDNoble = KDNoble` | 打包产物要按目标运行时作用域验证 |
+| 修完仍报 `ReferenceError: loading is not defined` | 主脚本漏声明变量 | 补 `var loading = null` | 浏览器控制台是唯一可信验证 |
+| 同一脚本被重复注入、旧代码生效 | 篡改猴与暴力猴同时装着同名脚本 | 只保留篡改猴 | 测试环境先归一 |
+| WSL 内 `setsid`/`nohup`/`tmux` 起的服务会被回收 | 该发行版空闲即停止，命令结束即回收进程 | 用后台常驻命令保持会话 | 临时服务放 Windows 侧或用持续会话 |
 
 ## 架构决策
 
@@ -51,10 +60,10 @@
 
 ## 待办（按优先级）
 
-1. **验收阶段 3**：STATUS.md 显示测试第 2 次（23:57:18）早于编码结束（23:58:43），测试第 1 次 23:58:13 才结束且无「已终止」记录——核对文件修改时间、必要时重跑测试，查清模板终止逻辑为何未生效；然后浏览器自动化走全流程并与 demo 截图对比；再交用户（密码预填）。
-2. 阶段 4a 导入、4b 设备与设置。
-3. 阶段 5a / 5b / 6 油猴脚本。
-4. 阶段 7：打包；NAS 地址换占位符（13 个文件）并重写历史（先备份仓库）；确认提交邮箱；推送 GitHub；DEPLOY.md；飞牛部署（查 fnOS 证书路径、`ss -tlnp | grep :10086`、放行端口）；九项验收。
+1. **验收阶段 5a**：本机无真实密码库，T18–T22（单账号填入、多账号列表、保存/更新提示、注册页不填）需接真实 NAS 或本地初始化一份 KeyDock 后补测；测试明细见 `doc/tasks/stage5a_test_report.md`。
+2. 阶段 5b：分步登录、iframe、点击图标策略、油猴菜单完善、跨页保存提示。
+3. 阶段 6：本地缓存与离线队列、多标签会话共享（同一浏览器只解锁一次）。
+4. 阶段 7：打包；NAS 地址换占位符（13 个文件）并重写历史（先备份仓库）；确认提交邮箱；推送 GitHub；补 README/CHANGELOG/DEPLOY；飞牛部署（查 fnOS 证书路径、`ss -tlnp | grep :10086`、放行端口）；九项验收。
 5. 清理旧镜像：只保留最近 2–3 个 `keydock:dev-stage*`。
 6. 项目推送后：在 GitHub 删除或缩短 `gh` 使用的细粒度令牌（有效期至 2027-10，存于 WSL `/root/.config/gh/hosts.yml`）。
 
@@ -67,6 +76,8 @@ B=$HOME/build/keydock; export GOPATH=$B/gopath GOCACHE=$B/gocache GOPROXY=https:
 (cd test_codebuddy/go && go test -race -count=1 ./...)
 PATH=/usr/local/node/bin:$PATH node --test test/ && node --test test_codebuddy/js/
 for s in test_api test_sync test_backup; do bash test/$s.sh; done
+bash scripts/gen_userscript.sh              # 拼接 shared + vendor/noble → embed/keydock.user.js
+node test/serve_forms.mjs                   # 本地测试页：8099(HTTP) / 8443(HTTPS)
 bash scripts/build.sh                     # 构建镜像（不推送）
 bash .agent/bin/start_stage.sh <阶段>     # 启动编码 + 测试
 ```

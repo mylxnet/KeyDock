@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDock 测试 · 多账号</title>
+<style>
+  body{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:40px}
+  .card{max-width:380px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
+  h1{font-size:18px;margin:0 0 16px}
+  label{display:block;font-size:13px;color:#475569;margin:12px 0 4px}
+  input{box-sizing:border-box;width:100%;padding:9px 10px;border:1px solid #94a3b8;border-radius:6px;font:inherit}
+  button{width:100%;margin-top:18px;padding:10px;border:1px solid #0f766e;border-radius:6px;background:#0f766e;color:#fff;font:inherit;cursor:pointer}
+  .tip{margin:18px 0 0;font-size:12px;color:#64748b}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>多账号登录页（弹选择列表）</h1>
+  <form id="login" method="post" action="/forms/multi.html">
+    <label for="account">账号</label>
+    <input id="account" name="account" type="text" autocomplete="username">
+    <label for="pwd">密码</label>
+    <input id="pwd" name="pwd" type="password" autocomplete="current-password">
+    <button type="submit">登录</button>
+  </form>
+  <p class="tip">同一站点在密钥坞里有多条账号时应弹出选择列表，由用户点选后再填入。</p>
+</div>
+</body>
+</html>

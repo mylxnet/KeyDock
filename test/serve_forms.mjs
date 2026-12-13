@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+/**
+ * 本地测试页服务器（仅测试用）。
+ *   HTTP  http://127.0.0.1:8099/    —— 用于验证「HTTP 页面只显示入口图标」
+ *   HTTPS https://127.0.0.1:8443/   —— 用于验证「HTTPS 页面自动填写」
+ * 证书在系统临时目录自动生成（openssl 自签名），不写入仓库。
+ *
+ * 用法：node test/serve_forms.mjs
+ */
+import http from 'node:http';
+import https from 'node:https';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'forms');
+const EMBED = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 'internal', 'userscript', 'embed', 'keydock.user.js');
+const PUBLIC_URL = process.env.KD_PUBLIC_URL || 'http://127.0.0.1:10086';
+const CERT_DIR = path.join(os.tmpdir(), 'keydock-forms-cert');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+
+function ensureCert() {
+  const key = path.join(CERT_DIR, 'key.pem');
+  const cert = path.join(CERT_DIR, 'cert.pem');
+  if (fs.existsSync(key) && fs.existsSync(cert)) return { key, cert };
+  fs.mkdirSync(CERT_DIR, { recursive: true });
+  execFileSync('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
+    '-keyout', key, '-out', cert,
+    '-subj', '/CN=127.0.0.1',
+    '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'
+  ], { stdio: 'ignore' });
+  return { key, cert };
+}
+
+function handle(req, res) {
+  let rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+
+  // 顺带提供渲染好的油猴脚本，便于在本地安装测试。
+  if (rel === '/keydock.user.js') {
+    if (!fs.existsSync(EMBED)) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('缺少 ' + EMBED + '，请先运行 scripts/gen_userscript.sh');
+      return;
+    }
+    const host = new URL(PUBLIC_URL).hostname;
+    const body = fs.readFileSync(EMBED, 'utf8')
+      .replaceAll('__KD_PUBLIC_URL__', PUBLIC_URL)
+      .replaceAll('__KD_HOST__', host)
+      .replaceAll('__KD_VERSION__', '1.0.0');
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(body);
+    return;
+  }
+
+  if (rel === '/' || rel.endsWith('/')) rel += 'basic.html';
+  const file = path.join(DIR, rel.replace(/^\//, ''));
+  if (!file.startsWith(DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+    'Cache-Control': 'no-store'
+  });
+  res.end(fs.readFileSync(file));
+}
+
+http.createServer(handle).listen(8099, '0.0.0.0', () => {
+  console.log('HTTP  http://127.0.0.1:8099/');
+});
+const { key, cert } = ensureCert();
+https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handle).listen(8443, '0.0.0.0', () => {
+  console.log('HTTPS https://127.0.0.1:8443/');
+});
