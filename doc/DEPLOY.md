@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 部署手册
 
-> 版本：v1.0.0（开发中） · by Mr lin
+> 版本：v1.0.1（开发中） · by Mr lin
 > 适用：飞牛 fnOS（x86_64）或任何支持 Docker 的 Linux；镜像为 `linux/amd64` 单二进制，基于 `scratch`，以 UID 10001 非 root 运行。
 
 部署目标是：一个 HTTPS 服务（默认端口 10086），管理后台与脚本分发都由它提供；数据只存在挂载目录里，容器可随时重建。
@@ -72,7 +72,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 ```yaml
 services:
   keydock:
-    image: keydock:v1.0.0          # 推送私有仓库后改为 registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.0
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.1   # 自建镜像可改为 keydock:v1.0.1
     container_name: keydock
     platform: linux/amd64
     restart: unless-stopped
@@ -104,13 +104,13 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
   -p 10086:10086 \
   -v /vol1/1000/docker/keydock:/kd \
   -v /vol1/1000/docker/keydock-certs:/certs:ro \
-  keydock:v1.0.0
+  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.1
 ```
 
 启动成功的日志形如：
 
 ```
-密钥坞启动: version=1.0.0 listen=:10086 root=/kd
+密钥坞启动: version=1.0.1 listen=:10086 root=/kd
 油猴脚本已打包: <字节数>
 ```
 
@@ -223,7 +223,7 @@ docker compose port keydock 10086         # 容器端口映射
 | 自动备份失败，后台红字提醒 | 备份目录不可写、磁盘满、目录被设为 `data` | 在设置页换回 `/kd` 下可写目录，检查磁盘与目录权限 |
 | 启动报「数据库结构异常，请从备份恢复」 | 库损坏或迁移失败 | 从最近备份恢复（见第 9 节） |
 | 脚本提示时间相差过大 | 客户端与 NAS 时钟偏差超过 5 分钟 | 两端开启 NTP 校时 |
-| 断网时保存的账号没同步 | 离线解锁不带令牌，需重新解锁才补传 | 联网后在菜单或刷新页面重新解锁，补传完成后当前页面即可见 |
+| 断网时保存的账号没同步 | 离线解锁不带令牌，需重新登录才补传 | 联网后在岛内点「同步」按提示输一次主密码（或刷新页面重新解锁），补传完成后当前页面即可见 |
 | 恢复备份后所有设备退出登录 | 恢复会吊销全部令牌 | 预期行为，用该备份对应的主密码重新解锁 |
 | 页面出现「缺少加密束」 | 同时装了篡改猴与暴力猴的同名脚本，或脚本被部分注入 | 只保留一个脚本管理器，删除重复脚本后重装 |
 
@@ -238,4 +238,4 @@ docker compose down            # 停止并删除容器
 
 ---
 
-v1.0.0 by Mr lin
+v1.0.1 by Mr lin

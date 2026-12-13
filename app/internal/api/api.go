@@ -20,6 +20,11 @@ import (
 	"keydock/internal/store"
 )
 
+// sessMaxAge 为 kd_sess 会话 cookie 的有效期：7 天。
+// 关浏览器后不再立即失效，重新打开浏览器仍可复用解锁状态（DESIGN 4.11）；
+// 与令牌默认有效期（KD_TOKEN_TTL=168h）一致。改这里等于改「记住解锁」的天数。
+const sessMaxAge = 7 * 24 * time.Hour
+
 // Deps 为 api 的依赖注入项。
 type Deps struct {
 	Version   string
@@ -125,11 +130,12 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 		sess = "new"
 		value, err := randomToken()
 		if err == nil {
-			// 无 Expires/Max-Age：浏览器会话 cookie，重启浏览器后消失。
+			// 记住 7 天：关浏览器后 cookie 不消失，7 天内重新打开仍复用解锁状态。
 			http.SetCookie(w, &http.Cookie{
 				Name:     "kd_sess",
 				Value:    value,
 				Path:     "/",
+				MaxAge:   int(sessMaxAge / time.Second),
 				Secure:   true,
 				HttpOnly: true,
 				SameSite: http.SameSiteNoneMode,

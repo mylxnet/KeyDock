@@ -15,8 +15,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'forms');
-const EMBED = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 'internal', 'userscript', 'embed', 'keydock.user.js');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIR = path.join(ROOT, 'test', 'forms');
+const EMBED = path.join(ROOT, 'app', 'internal', 'userscript', 'embed', 'keydock.user.js');
+// 版本号以根目录 VERSION 为唯一来源，避免测试服与产物版本不一致。
+const VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
 const PUBLIC_URL = process.env.KD_PUBLIC_URL || 'http://127.0.0.1:10086';
 const CERT_DIR = path.join(os.tmpdir(), 'keydock-forms-cert');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -49,7 +52,7 @@ function handle(req, res) {
     const body = fs.readFileSync(EMBED, 'utf8')
       .replaceAll('__KD_PUBLIC_URL__', PUBLIC_URL)
       .replaceAll('__KD_HOST__', host)
-      .replaceAll('__KD_VERSION__', '1.0.0');
+      .replaceAll('__KD_VERSION__', VERSION);
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(body);
     return;

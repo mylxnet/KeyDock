@@ -134,8 +134,8 @@ func TestStatusNewSession(t *testing.T) {
 			t.Fatalf("cookie 缺少属性 %q: %q", attr, sc)
 		}
 	}
-	if strings.Contains(sc, "Expires") || strings.Contains(sc, "Max-Age") {
-		t.Fatalf("会话 cookie 不应有过期时间: %q", sc)
+	if !strings.Contains(sc, "Max-Age=604800") {
+		t.Fatalf("cookie 应记住 7 天（Max-Age=604800）: %q", sc)
 	}
 }
 

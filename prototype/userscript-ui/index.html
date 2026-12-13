@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDock 页面内 UI · Demo</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="page">
+  <header class="site-head">
+    <div class="site-logo" aria-hidden="true">云</div>
+    <span class="site-name">云笺笔记</span>
+    <span class="site-spacer"></span>
+    <button class="ghost" id="themeBtn" type="button">深色</button>
+  </header>
+
+  <main class="card">
+    <h1>登录</h1>
+    <p class="card-sub">使用邮箱登录你的笔记空间</p>
+
+    <form id="loginForm" autocomplete="on">
+      <label class="fld">
+        <span>邮箱</span>
+        <input id="username" type="text" name="username" autocomplete="username" placeholder="you@example.com">
+      </label>
+
+      <div class="fld">
+        <span>密码</span>
+        <span class="input-wrap">
+          <input id="password" type="password" name="password" autocomplete="current-password" placeholder="输入密码">
+          <!-- 小钥匙：有色＝可用，灰色＝未解锁，无账号时不显示 -->
+          <button class="key-btn" id="keyBtn" type="button" aria-label="用密钥坞填写" aria-haspopup="listbox" aria-expanded="false" title="用密钥坞填写">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.6 2.6a5 5 0 0 0-4.9 6.1L2.8 13.6a1 1 0 0 0 0 1.4l2.2 2.2a1 1 0 0 0 1.4 0l.9-.9.9.9a1 1 0 0 0 1.4 0l.7-.7a1 1 0 0 0 0-1.4l-.9-.9 1-1a5 5 0 1 0 2.2-10.6Zm1.6 3.6a1.6 1.6 0 1 1-2.3 0 1.6 1.6 0 0 1 2.3 0Z"/></svg>
+          </button>
+        </span>
+      </div>
+
+      <button class="primary" type="submit">登录</button>
+      <div class="form-foot"><a href="#">忘记密码</a><a href="#">注册新账号</a></div>
+    </form>
+  </main>
+
+  <p class="hint">演示页不会真正提交。左下角按钮切换三种状态。</p>
+</div>
+
+<!-- Edge 风格账号下拉 -->
+<div class="kdfly" id="kdfly" role="listbox" aria-label="选择账号" hidden>
+  <div class="kdfly-head">选择要填入的账号</div>
+  <button class="kdfly-row" type="button" role="option" data-user="demo@example.com" data-pass="demo-pass-123">
+    <span class="av">D</span>
+    <span class="row-text">
+      <span class="row-u">demo@example.com</span>
+      <span class="row-s">云笺笔记</span>
+    </span>
+    <span class="row-mark" aria-hidden="true">
+      <svg viewBox="0 0 20 20"><path d="M16.7 3.3a6 6 0 0 0-8.5 0 6 6 0 0 0-.7 7.6l-4 4a1 1 0 0 0 0 1.4l.6.6a1 1 0 0 0 1.4 0l4-4a6 6 0 0 0 7.2-9.6Zm-2.1 2.1a3 3 0 1 1-4.2 4.2 3 3 0 0 1 4.2-4.2Z"/></svg>
+    </span>
+  </button>
+  <button class="kdfly-row" type="button" role="option" data-user="demo2@example.com" data-pass="demo-pass-456">
+    <span class="av av-2">L</span>
+    <span class="row-text">
+      <span class="row-u">demo2@example.com</span>
+      <span class="row-s">云笺笔记 · 工作</span>
+    </span>
+  </button>
+</div>
+
+<!-- 顶部细条：平时只占 80×10，鼠标移上去才下滑展开 -->
+<button class="bar" id="barBtn" type="button" aria-label="密钥坞" aria-expanded="false" title="密钥坞"></button>
+
+<!-- 灵动岛：保存提示 / 未解锁输入 / 结果提示 -->
+<div class="island" id="island" role="status" aria-live="polite">
+  <div class="island-main">
+    <span class="site-badge" id="islandBadge" aria-hidden="true">云</span>
+    <span class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span>
+    <span class="island-text">
+      <span class="island-title" id="islandTitle">保存密码？</span>
+      <span class="island-sub" id="islandSub">云笺笔记 · demo@example.com</span>
+    </span>
+    <span class="island-lock">                     <!-- 未解锁：与徽标同一行 -->
+      <input id="masterPw" type="password" placeholder="主密码" aria-label="主密码" autocomplete="off">
+      <button class="pill" id="unlockBtn" type="button">解锁</button>
+    </span>
+    <span class="island-actions">
+      <span class="island-quick">                   <!-- 平常：悬停右下角圆钮时显示 -->
+        <button class="txt" id="lockBtn" type="button">锁定</button>
+        <span class="dot">·</span>
+        <button class="txt" id="syncBtn" type="button">同步</button>
+      </span>
+      <button class="pill" id="saveBtn" type="button">保存</button>
+      <button class="round" id="closeBtn" type="button" aria-label="关闭">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </span>
+  </div>
+
+  <div class="island-more" id="moreRow">        <!-- 保存提示的次级操作 -->
+    <button class="txt" id="laterBtn" type="button">不保存</button>
+    <span class="dot">·</span>
+    <button class="txt" id="neverBtn" type="button">此网站永不保存</button>
+  </div>
+</div>
+
+<!-- 演示控制条（正式脚本不会有） -->
+<div class="demo-bar">
+  <span class="demo-tag">DEMO</span>
+  <button class="demo-btn" id="demoFly" type="button">账号下拉</button>
+  <button class="demo-btn" id="demoSave" type="button">保存提示</button>
+  <button class="demo-btn" id="demoLocked" type="button">未解锁</button>
+  <button class="demo-btn" id="demoNoAccount" type="button">无账号</button>
+</div>
+
+<script src="demo.js"></script>
+</body>
+</html>
