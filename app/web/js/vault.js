@@ -39,7 +39,9 @@
 
   /**
    * 创建密码库。
-   * @param {Object} opts {api, crypto, now, iter}
+   * @param {Object} opts {api, crypto, now, iter, offlineSink, onUnlockMaterial}
+   *   offlineSink(payload)：推送因网络失败时把密文交给调用方入队，返回 'ok' 表示已入队；
+   *   onUnlockMaterial({kdfSalt,kdfIter,wrappedVK})：登录成功后交出离线解锁材料。
    */
   function create(opts) {
     opts = opts || {};
@@ -49,12 +51,14 @@
     if (!C) throw new Error('KDVault: 缺少 crypto');
     var now = typeof opts.now === 'function' ? opts.now : function () { return Date.now(); };
     var iter = (opts.iter === undefined || opts.iter === null) ? C.KDF_ITER : opts.iter;
+    var offlineSink = typeof opts.offlineSink === 'function' ? opts.offlineSink : null;
+    var onUnlockMaterial = typeof opts.onUnlockMaterial === 'function' ? opts.onUnlockMaterial : null;
 
     var state = 'unknown';
     var vk = null;
     var items = {};
     var groups = {};
-    // 永不保存记录：id -> {id, host}；只保存在内存，重新解锁时从 sync 拉取。
+    // 永不保存记录：id -> {id, host, cipher}；只保存在内存，重新解锁时从 sync 拉取。
     var never = {};
     var cursor = 0;
     var lastSyncAt = 0;
@@ -83,7 +87,9 @@
       return {
         id: e.id, rev: e.rev, updatedAt: e.updatedAt,
         title: e.title || '', url: e.url || '', username: e.username || '',
-        password: e.password || '', groupId: e.groupId || ''
+        password: e.password || '', groupId: e.groupId || '',
+        // 离线保存：已写本机、等联网补传（管理后台不显示，脚本据此提示）。
+        pending: !!e.pending
       };
     }
 
@@ -94,11 +100,13 @@
     }
 
     // 把服务端 item 合并进内存缓存（解密失败时尽量保留旧明文）。
+    // 密文一并保留，供离线时写本地缓存快照（snapshot）。
     async function applyItem(it) {
       var prev = items[it.id];
       var entry = {
         id: it.id, rev: it.rev, updatedAt: it.updatedAt,
         deleted: !!it.deleted, deletedAt: it.deletedAt || 0,
+        cipher: it.cipher || (prev ? prev.cipher : ''),
         title: prev ? prev.title : '', url: prev ? prev.url : '',
         username: prev ? prev.username : '', password: prev ? prev.password : '',
         groupId: prev ? prev.groupId : ''
@@ -124,7 +132,8 @@
       var prev = groups[g.id];
       var entry = {
         id: g.id, sort: g.sort, updatedAt: g.updatedAt,
-        deleted: !!g.deleted, name: prev ? prev.name : ''
+        deleted: !!g.deleted, cipher: g.cipher || (prev ? prev.cipher : ''),
+        name: prev ? prev.name : ''
       };
       if (g.cipher) {
         try {
@@ -177,7 +186,7 @@
           delete never[n.id];
           return;
         }
-        never[n.id] = { id: String(n.id), host: host };
+        never[n.id] = { id: String(n.id), host: host, cipher: String(n.cipher || '') };
       } catch (e) {
         // AAD / 密文不符按「密文损坏」跳过，不中断整个列表。
         console.warn('KDVault: 永不保存记录解密失败，已跳过', n.id);
@@ -255,9 +264,92 @@
       lastSyncAt = now();
     }
 
+    // 导出当前内存中的密文快照，供脚本写入本地缓存；解密后的明文不导出。
+    function snapshot() {
+      var out = { cursor: cursor, lastSyncAt: lastSyncAt, items: [], groups: [], neverSave: [] };
+      var key;
+      for (key in items) {
+        if (!Object.prototype.hasOwnProperty.call(items, key)) continue;
+        var it = items[key];
+        out.items.push({
+          id: it.id, rev: it.rev, updatedAt: it.updatedAt,
+          deleted: !!it.deleted, deletedAt: it.deletedAt || 0, cipher: it.cipher || ''
+        });
+      }
+      for (key in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+        var g = groups[key];
+        out.groups.push({
+          id: g.id, rev: 1, updatedAt: g.updatedAt, sort: g.sort,
+          deleted: !!g.deleted, cipher: g.cipher || ''
+        });
+      }
+      for (key in never) {
+        if (!Object.prototype.hasOwnProperty.call(never, key)) continue;
+        if (!never[key].cipher) continue;
+        out.neverSave.push({
+          id: never[key].id, rev: 1, updatedAt: 0, deleted: false, cipher: never[key].cipher
+        });
+      }
+      return out;
+    }
+
+    // 用本地缓存快照恢复内存数据；解密失败的条目按「密文损坏」跳过。
+    async function hydrate(snap) {
+      needUnlocked();
+      resetCache();
+      if (!snap) return;
+      cursor = typeof snap.cursor === 'number' ? snap.cursor : 0;
+      lastSyncAt = typeof snap.lastSyncAt === 'number' ? snap.lastSyncAt : 0;
+      var list = snap.items || [];
+      for (var i = 0; i < list.length; i++) await applyItem(list[i]);
+      var glist = snap.groups || [];
+      for (var j = 0; j < glist.length; j++) await applyGroup(glist[j]);
+      var nlist = snap.neverSave || [];
+      for (var k = 0; k < nlist.length; k++) await applyNeverSave(nlist[k]);
+    }
+
+    // 离线解锁：用缓存的 kdfSalt/kdfIter 与 wrappedVK 在本地解出库密钥（DESIGN 4.5 方案 A）。
+    // 主密码与 AuthKey 都不落盘；解不开按 AUTH_FAILED 处理（主密码已在本机之外改过时需联网重新登录）。
+    async function unlockOffline(password, material, snap) {
+      if (!material || !material.kdfSalt || !material.kdfIter || !material.wrappedVK) {
+        throw kdError('NO_OFFLINE_DATA', '本机没有缓存解锁参数');
+      }
+      var kdfSalt;
+      try {
+        kdfSalt = C.b64decode(String(material.kdfSalt));
+      } catch (e) {
+        throw kdError('NO_OFFLINE_DATA', '本机缓存的解锁参数已损坏');
+      }
+      var mk = await C.deriveMaster(String(password), kdfSalt, material.kdfIter);
+      var wk = await C.deriveWrapKey(mk);
+      var vaultKey;
+      try {
+        vaultKey = await C.unwrapVK(wk, String(material.wrappedVK));
+      } catch (e) {
+        throw kdError('AUTH_FAILED', '主密码错误');
+      }
+      vk = vaultKey;
+      resetCache();
+      state = 'unlocked';
+      await hydrate(snap);
+      return true;
+    }
+
     // 推送一条 item；superseded 时更新缓存并抛 KDConflict。
     async function pushItem(payload, localEntry) {
-      var res = await api.call('POST', '/sync/push', { items: [payload] });
+      var res;
+      try {
+        res = await api.call('POST', '/sync/push', { items: [payload] });
+      } catch (e) {
+        // 离线：密文入队、本地先落地，联网后由 pushQueued 补传（DESIGN 6.5）。
+        if (e && e.code === 'NETWORK' && offlineSink && offlineSink(payload) === 'ok') {
+          localEntry.pending = true;
+          items[payload.id] = localEntry;
+          return localEntry;
+        }
+        throw e;
+      }
       var result = res && res.results && res.results[0];
       if (!result) throw kdError('PUSH_FAILED', '服务端未返回推送结果');
       if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
@@ -295,6 +387,59 @@
       return localEntry;
     }
 
+    // 补传离线队列里的密文，逐条发送，返回 [{id, status, code}]：
+    //   ok（accepted/unchanged）/ superseded（服务端版本胜出，旧版已进历史）/
+    //   rejected（服务端拒绝，含 BAD_PAYLOAD）/ retry（网络失败，调用方保留队列）。
+    async function pushQueued(payloads) {
+      needUnlocked();
+      var out = [];
+      var list = payloads || [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (!p || !p.id || !p.cipher) {
+          out.push({ id: p && p.id, status: 'rejected', code: 'BAD_PAYLOAD' });
+          continue;
+        }
+        var body = {
+          id: p.id, cipher: p.cipher, rev: p.rev,
+          updatedAt: p.updatedAt, deleted: !!p.deleted
+        };
+        var res;
+        try {
+          res = await api.call('POST', '/sync/push', { items: [body] });
+        } catch (e) {
+          if (e && e.code === 'NETWORK') {
+            out.push({ id: p.id, status: 'retry', code: 'NETWORK' });
+            continue;
+          }
+          out.push({ id: p.id, status: 'rejected', code: (e && e.code) || 'PUSH_FAILED' });
+          continue;
+        }
+        var result = res && res.results && res.results[0];
+        if (!result) {
+          out.push({ id: p.id, status: 'retry', code: 'PUSH_FAILED' });
+          continue;
+        }
+        if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
+          cursor = result.serverAt;
+        }
+        if (result.status === 'superseded') {
+          if (result.current) await applyItem(result.current);
+          out.push({ id: p.id, status: 'superseded', code: 'CONFLICT' });
+        } else if (result.status === 'rejected') {
+          out.push({ id: p.id, status: 'rejected', code: result.code || 'REJECTED' });
+        } else {
+          // 补传成功后立即回填本地，当前页面即可使用（与在线 pushItem 一致）。
+          await applyItem({
+            id: p.id, rev: p.rev, updatedAt: p.updatedAt,
+            deleted: !!p.deleted, cipher: p.cipher
+          });
+          out.push({ id: p.id, status: 'ok' });
+        }
+      }
+      return out;
+    }
+
     async function saveItem(input) {
       needUnlocked();
       input = input || {};
@@ -315,6 +460,7 @@
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        cipher: cipher,
         title: title, url: url, username: username, password: password, groupId: groupId
       };
       return pushItem({
@@ -335,6 +481,7 @@
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: true, deletedAt: updatedAt,
+        cipher: cipher,
         title: prev.title, url: prev.url, username: prev.username,
         password: prev.password, groupId: prev.groupId
       };
@@ -354,6 +501,7 @@
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        cipher: cipher,
         title: prev.title, url: prev.url, username: prev.username,
         password: prev.password, groupId: prev.groupId
       };
@@ -379,7 +527,9 @@
       var sort = prev ? prev.sort : nextGroupSort();
       var updatedAt = now();
       var cipher = await C.encItem(vk, { name: name }, C.itemAAD(id, 1));
-      var entry = { id: id, name: name, sort: sort, updatedAt: updatedAt, deleted: false };
+      var entry = {
+        id: id, name: name, sort: sort, updatedAt: updatedAt, deleted: false, cipher: cipher
+      };
       await pushGroup({ id: id, cipher: cipher, sort: sort, updatedAt: updatedAt, deleted: false }, entry);
       return { id: id, name: name, sort: sort };
     }
@@ -412,7 +562,7 @@
       }
       var updatedAt = now();
       var cipher = await C.encItem(vk, { name: g.name }, C.itemAAD(id, 1));
-      var entry = { id: id, name: g.name, sort: g.sort, updatedAt: updatedAt, deleted: true };
+      var entry = { id: id, name: g.name, sort: g.sort, updatedAt: updatedAt, deleted: true, cipher: cipher };
       await pushGroup({ id: id, cipher: cipher, sort: g.sort, updatedAt: updatedAt, deleted: true }, entry);
     }
 
@@ -598,6 +748,9 @@
       vk = vaultKey;
       resetCache();
       state = 'unlocked';
+      if (onUnlockMaterial) {
+        onUnlockMaterial({ kdfSalt: pre.kdfSalt, kdfIter: pre.kdfIter, wrappedVK: res.wrappedVK });
+      }
       await sync();
       return true;
     }
@@ -909,11 +1062,20 @@
       deleteGroup: deleteGroup,
       history: history,
       restoreHistory: restoreHistory,
-      changeMasterPassword: changeMasterPassword
+      changeMasterPassword: changeMasterPassword,
+      // 离线支持（油猴脚本使用）：密文快照、离线解锁、队列补传。
+      snapshot: snapshot,
+      hydrate: hydrate,
+      unlockOffline: unlockOffline,
+      pushQueued: pushQueued
     };
     Object.defineProperty(vault, 'state', {
       enumerable: true,
       get: function () { return state; }
+    });
+    Object.defineProperty(vault, 'lastSyncAt', {
+      enumerable: true,
+      get: function () { return lastSyncAt; }
     });
     return vault;
   }

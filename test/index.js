@@ -8,3 +8,5 @@ require('./psl.test.js');
 require('./api.test.js');
 require('./test_csv.js');
 require('./test_session.js');
+require('./test_cache.js');
+require('./test_offline.js');

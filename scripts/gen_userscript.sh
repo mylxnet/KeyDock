@@ -4,7 +4,7 @@
 # go:embed 只能引用 app/ 目录内的文件，因此把 userscript/keydock.user.js 与
 # 它依赖的模块拼接成单文件，写到 app/internal/userscript/embed/keydock.user.js（副本入库）。
 #
-# 拼接顺序固定为：元数据头 → vendor/noble → crypto-pure → shared/api → shared/psl → shared/vault → 脚本主体。
+# 拼接顺序固定为：元数据头 → vendor/noble → crypto-pure → shared/api → shared/psl → shared/vault → cache → 脚本主体。
 # 占位符（__KD_VERSION__ / __KD_PUBLIC_URL__ / __KD_HOST__）保留原样，
 # 由服务端 userscript.Render 在响应时注入，构建脚本不做替换。
 set -eo pipefail
@@ -25,6 +25,7 @@ MODULES=(
   "app/web/shared/api.js"
   "app/web/shared/psl.js"
   "app/web/js/vault.js"
+  "userscript/cache.js"
 )
 
 [ -s "$TPL" ] || { echo "错误：脚本模板不存在或为空: $TPL" >&2; exit 1; }

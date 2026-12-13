@@ -55,6 +55,8 @@
     var getToken = typeof opts.getToken === 'function' ? opts.getToken : function () { return ''; };
     var setToken = typeof opts.setToken === 'function' ? opts.setToken : function () {};
     var onUnauthorized = typeof opts.onUnauthorized === 'function' ? opts.onUnauthorized : null;
+    // 默认超时可由调用方覆盖：油猴脚本用 5 秒判离线（DESIGN 6.5）。
+    var defaultTimeout = typeof opts.timeout === 'number' ? opts.timeout : DEFAULT_TIMEOUT;
 
     // 令牌到期时间（毫秒），从 token 类响应中的 expiresAt 记录。
     var expiresAt = 0;
@@ -78,7 +80,7 @@
       o = o || {};
       var auth = o.auth !== false;
       var raw = !!o.raw;
-      var timeout = typeof o.timeout === 'number' ? o.timeout : DEFAULT_TIMEOUT;
+      var timeout = typeof o.timeout === 'number' ? o.timeout : defaultTimeout;
       // rawBody 与 JSON body 互斥；同时给出时以 rawBody 为准。
       var hasRawBody = o.rawBody !== undefined && o.rawBody !== null;
 
@@ -193,7 +195,7 @@
       if (!getToken()) return;
       if (!refreshing) {
         refreshing = request('POST', '/token/refresh', undefined, {
-          auth: true, timeout: DEFAULT_TIMEOUT
+          auth: true, timeout: defaultTimeout
         }).catch(function () {
           // 静默续签失败不影响业务请求；401 时由 onUnauthorized 处理。
           return null;

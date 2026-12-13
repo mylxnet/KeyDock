@@ -425,6 +425,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var getToken = typeof opts.getToken === 'function' ? opts.getToken : function () { return ''; };
     var setToken = typeof opts.setToken === 'function' ? opts.setToken : function () {};
     var onUnauthorized = typeof opts.onUnauthorized === 'function' ? opts.onUnauthorized : null;
+    // 默认超时可由调用方覆盖：油猴脚本用 5 秒判离线（DESIGN 6.5）。
+    var defaultTimeout = typeof opts.timeout === 'number' ? opts.timeout : DEFAULT_TIMEOUT;
 
     // 令牌到期时间（毫秒），从 token 类响应中的 expiresAt 记录。
     var expiresAt = 0;
@@ -448,7 +450,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       o = o || {};
       var auth = o.auth !== false;
       var raw = !!o.raw;
-      var timeout = typeof o.timeout === 'number' ? o.timeout : DEFAULT_TIMEOUT;
+      var timeout = typeof o.timeout === 'number' ? o.timeout : defaultTimeout;
       // rawBody 与 JSON body 互斥；同时给出时以 rawBody 为准。
       var hasRawBody = o.rawBody !== undefined && o.rawBody !== null;
 
@@ -563,7 +565,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       if (!getToken()) return;
       if (!refreshing) {
         refreshing = request('POST', '/token/refresh', undefined, {
-          auth: true, timeout: DEFAULT_TIMEOUT
+          auth: true, timeout: defaultTimeout
         }).catch(function () {
           // 静默续签失败不影响业务请求；401 时由 onUnauthorized 处理。
           return null;
@@ -836,7 +838,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
   /**
    * 创建密码库。
-   * @param {Object} opts {api, crypto, now, iter}
+   * @param {Object} opts {api, crypto, now, iter, offlineSink, onUnlockMaterial}
+   *   offlineSink(payload)：推送因网络失败时把密文交给调用方入队，返回 'ok' 表示已入队；
+   *   onUnlockMaterial({kdfSalt,kdfIter,wrappedVK})：登录成功后交出离线解锁材料。
    */
   function create(opts) {
     opts = opts || {};
@@ -846,12 +850,14 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     if (!C) throw new Error('KDVault: 缺少 crypto');
     var now = typeof opts.now === 'function' ? opts.now : function () { return Date.now(); };
     var iter = (opts.iter === undefined || opts.iter === null) ? C.KDF_ITER : opts.iter;
+    var offlineSink = typeof opts.offlineSink === 'function' ? opts.offlineSink : null;
+    var onUnlockMaterial = typeof opts.onUnlockMaterial === 'function' ? opts.onUnlockMaterial : null;
 
     var state = 'unknown';
     var vk = null;
     var items = {};
     var groups = {};
-    // 永不保存记录：id -> {id, host}；只保存在内存，重新解锁时从 sync 拉取。
+    // 永不保存记录：id -> {id, host, cipher}；只保存在内存，重新解锁时从 sync 拉取。
     var never = {};
     var cursor = 0;
     var lastSyncAt = 0;
@@ -880,7 +886,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return {
         id: e.id, rev: e.rev, updatedAt: e.updatedAt,
         title: e.title || '', url: e.url || '', username: e.username || '',
-        password: e.password || '', groupId: e.groupId || ''
+        password: e.password || '', groupId: e.groupId || '',
+        // 离线保存：已写本机、等联网补传（管理后台不显示，脚本据此提示）。
+        pending: !!e.pending
       };
     }
 
@@ -891,11 +899,13 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     }
 
     // 把服务端 item 合并进内存缓存（解密失败时尽量保留旧明文）。
+    // 密文一并保留，供离线时写本地缓存快照（snapshot）。
     async function applyItem(it) {
       var prev = items[it.id];
       var entry = {
         id: it.id, rev: it.rev, updatedAt: it.updatedAt,
         deleted: !!it.deleted, deletedAt: it.deletedAt || 0,
+        cipher: it.cipher || (prev ? prev.cipher : ''),
         title: prev ? prev.title : '', url: prev ? prev.url : '',
         username: prev ? prev.username : '', password: prev ? prev.password : '',
         groupId: prev ? prev.groupId : ''
@@ -921,7 +931,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       var prev = groups[g.id];
       var entry = {
         id: g.id, sort: g.sort, updatedAt: g.updatedAt,
-        deleted: !!g.deleted, name: prev ? prev.name : ''
+        deleted: !!g.deleted, cipher: g.cipher || (prev ? prev.cipher : ''),
+        name: prev ? prev.name : ''
       };
       if (g.cipher) {
         try {
@@ -974,7 +985,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
           delete never[n.id];
           return;
         }
-        never[n.id] = { id: String(n.id), host: host };
+        never[n.id] = { id: String(n.id), host: host, cipher: String(n.cipher || '') };
       } catch (e) {
         // AAD / 密文不符按「密文损坏」跳过，不中断整个列表。
         console.warn('KDVault: 永不保存记录解密失败，已跳过', n.id);
@@ -1052,9 +1063,92 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       lastSyncAt = now();
     }
 
+    // 导出当前内存中的密文快照，供脚本写入本地缓存；解密后的明文不导出。
+    function snapshot() {
+      var out = { cursor: cursor, lastSyncAt: lastSyncAt, items: [], groups: [], neverSave: [] };
+      var key;
+      for (key in items) {
+        if (!Object.prototype.hasOwnProperty.call(items, key)) continue;
+        var it = items[key];
+        out.items.push({
+          id: it.id, rev: it.rev, updatedAt: it.updatedAt,
+          deleted: !!it.deleted, deletedAt: it.deletedAt || 0, cipher: it.cipher || ''
+        });
+      }
+      for (key in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+        var g = groups[key];
+        out.groups.push({
+          id: g.id, rev: 1, updatedAt: g.updatedAt, sort: g.sort,
+          deleted: !!g.deleted, cipher: g.cipher || ''
+        });
+      }
+      for (key in never) {
+        if (!Object.prototype.hasOwnProperty.call(never, key)) continue;
+        if (!never[key].cipher) continue;
+        out.neverSave.push({
+          id: never[key].id, rev: 1, updatedAt: 0, deleted: false, cipher: never[key].cipher
+        });
+      }
+      return out;
+    }
+
+    // 用本地缓存快照恢复内存数据；解密失败的条目按「密文损坏」跳过。
+    async function hydrate(snap) {
+      needUnlocked();
+      resetCache();
+      if (!snap) return;
+      cursor = typeof snap.cursor === 'number' ? snap.cursor : 0;
+      lastSyncAt = typeof snap.lastSyncAt === 'number' ? snap.lastSyncAt : 0;
+      var list = snap.items || [];
+      for (var i = 0; i < list.length; i++) await applyItem(list[i]);
+      var glist = snap.groups || [];
+      for (var j = 0; j < glist.length; j++) await applyGroup(glist[j]);
+      var nlist = snap.neverSave || [];
+      for (var k = 0; k < nlist.length; k++) await applyNeverSave(nlist[k]);
+    }
+
+    // 离线解锁：用缓存的 kdfSalt/kdfIter 与 wrappedVK 在本地解出库密钥（DESIGN 4.5 方案 A）。
+    // 主密码与 AuthKey 都不落盘；解不开按 AUTH_FAILED 处理（主密码已在本机之外改过时需联网重新登录）。
+    async function unlockOffline(password, material, snap) {
+      if (!material || !material.kdfSalt || !material.kdfIter || !material.wrappedVK) {
+        throw kdError('NO_OFFLINE_DATA', '本机没有缓存解锁参数');
+      }
+      var kdfSalt;
+      try {
+        kdfSalt = C.b64decode(String(material.kdfSalt));
+      } catch (e) {
+        throw kdError('NO_OFFLINE_DATA', '本机缓存的解锁参数已损坏');
+      }
+      var mk = await C.deriveMaster(String(password), kdfSalt, material.kdfIter);
+      var wk = await C.deriveWrapKey(mk);
+      var vaultKey;
+      try {
+        vaultKey = await C.unwrapVK(wk, String(material.wrappedVK));
+      } catch (e) {
+        throw kdError('AUTH_FAILED', '主密码错误');
+      }
+      vk = vaultKey;
+      resetCache();
+      state = 'unlocked';
+      await hydrate(snap);
+      return true;
+    }
+
     // 推送一条 item；superseded 时更新缓存并抛 KDConflict。
     async function pushItem(payload, localEntry) {
-      var res = await api.call('POST', '/sync/push', { items: [payload] });
+      var res;
+      try {
+        res = await api.call('POST', '/sync/push', { items: [payload] });
+      } catch (e) {
+        // 离线：密文入队、本地先落地，联网后由 pushQueued 补传（DESIGN 6.5）。
+        if (e && e.code === 'NETWORK' && offlineSink && offlineSink(payload) === 'ok') {
+          localEntry.pending = true;
+          items[payload.id] = localEntry;
+          return localEntry;
+        }
+        throw e;
+      }
       var result = res && res.results && res.results[0];
       if (!result) throw kdError('PUSH_FAILED', '服务端未返回推送结果');
       if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
@@ -1092,6 +1186,59 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return localEntry;
     }
 
+    // 补传离线队列里的密文，逐条发送，返回 [{id, status, code}]：
+    //   ok（accepted/unchanged）/ superseded（服务端版本胜出，旧版已进历史）/
+    //   rejected（服务端拒绝，含 BAD_PAYLOAD）/ retry（网络失败，调用方保留队列）。
+    async function pushQueued(payloads) {
+      needUnlocked();
+      var out = [];
+      var list = payloads || [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (!p || !p.id || !p.cipher) {
+          out.push({ id: p && p.id, status: 'rejected', code: 'BAD_PAYLOAD' });
+          continue;
+        }
+        var body = {
+          id: p.id, cipher: p.cipher, rev: p.rev,
+          updatedAt: p.updatedAt, deleted: !!p.deleted
+        };
+        var res;
+        try {
+          res = await api.call('POST', '/sync/push', { items: [body] });
+        } catch (e) {
+          if (e && e.code === 'NETWORK') {
+            out.push({ id: p.id, status: 'retry', code: 'NETWORK' });
+            continue;
+          }
+          out.push({ id: p.id, status: 'rejected', code: (e && e.code) || 'PUSH_FAILED' });
+          continue;
+        }
+        var result = res && res.results && res.results[0];
+        if (!result) {
+          out.push({ id: p.id, status: 'retry', code: 'PUSH_FAILED' });
+          continue;
+        }
+        if (typeof result.serverAt === 'number' && result.serverAt > cursor) {
+          cursor = result.serverAt;
+        }
+        if (result.status === 'superseded') {
+          if (result.current) await applyItem(result.current);
+          out.push({ id: p.id, status: 'superseded', code: 'CONFLICT' });
+        } else if (result.status === 'rejected') {
+          out.push({ id: p.id, status: 'rejected', code: result.code || 'REJECTED' });
+        } else {
+          // 补传成功后立即回填本地，当前页面即可使用（与在线 pushItem 一致）。
+          await applyItem({
+            id: p.id, rev: p.rev, updatedAt: p.updatedAt,
+            deleted: !!p.deleted, cipher: p.cipher
+          });
+          out.push({ id: p.id, status: 'ok' });
+        }
+      }
+      return out;
+    }
+
     async function saveItem(input) {
       needUnlocked();
       input = input || {};
@@ -1112,6 +1259,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        cipher: cipher,
         title: title, url: url, username: username, password: password, groupId: groupId
       };
       return pushItem({
@@ -1132,6 +1280,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: true, deletedAt: updatedAt,
+        cipher: cipher,
         title: prev.title, url: prev.url, username: prev.username,
         password: prev.password, groupId: prev.groupId
       };
@@ -1151,6 +1300,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       var cipher = await C.encItem(vk, plain, C.itemAAD(id, rev));
       var entry = {
         id: id, rev: rev, updatedAt: updatedAt, deleted: false, deletedAt: 0,
+        cipher: cipher,
         title: prev.title, url: prev.url, username: prev.username,
         password: prev.password, groupId: prev.groupId
       };
@@ -1176,7 +1326,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       var sort = prev ? prev.sort : nextGroupSort();
       var updatedAt = now();
       var cipher = await C.encItem(vk, { name: name }, C.itemAAD(id, 1));
-      var entry = { id: id, name: name, sort: sort, updatedAt: updatedAt, deleted: false };
+      var entry = {
+        id: id, name: name, sort: sort, updatedAt: updatedAt, deleted: false, cipher: cipher
+      };
       await pushGroup({ id: id, cipher: cipher, sort: sort, updatedAt: updatedAt, deleted: false }, entry);
       return { id: id, name: name, sort: sort };
     }
@@ -1209,7 +1361,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       }
       var updatedAt = now();
       var cipher = await C.encItem(vk, { name: g.name }, C.itemAAD(id, 1));
-      var entry = { id: id, name: g.name, sort: g.sort, updatedAt: updatedAt, deleted: true };
+      var entry = { id: id, name: g.name, sort: g.sort, updatedAt: updatedAt, deleted: true, cipher: cipher };
       await pushGroup({ id: id, cipher: cipher, sort: g.sort, updatedAt: updatedAt, deleted: true }, entry);
     }
 
@@ -1395,6 +1547,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       vk = vaultKey;
       resetCache();
       state = 'unlocked';
+      if (onUnlockMaterial) {
+        onUnlockMaterial({ kdfSalt: pre.kdfSalt, kdfIter: pre.kdfIter, wrappedVK: res.wrappedVK });
+      }
       await sync();
       return true;
     }
@@ -1706,11 +1861,20 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       deleteGroup: deleteGroup,
       history: history,
       restoreHistory: restoreHistory,
-      changeMasterPassword: changeMasterPassword
+      changeMasterPassword: changeMasterPassword,
+      // 离线支持（油猴脚本使用）：密文快照、离线解锁、队列补传。
+      snapshot: snapshot,
+      hydrate: hydrate,
+      unlockOffline: unlockOffline,
+      pushQueued: pushQueued
     };
     Object.defineProperty(vault, 'state', {
       enumerable: true,
       get: function () { return state; }
+    });
+    Object.defineProperty(vault, 'lastSyncAt', {
+      enumerable: true,
+      get: function () { return lastSyncAt; }
     });
     return vault;
   }
@@ -1718,6 +1882,449 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var KDVault = { create: create };
   root.KDVault = KDVault;
   if (typeof module !== 'undefined' && module.exports) module.exports = KDVault;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ==== 来源：userscript/cache.js ====
+/**
+ * 密钥坞 KeyDock · 本地密文缓存与离线队列 userscript/cache.js
+ *
+ * 纯逻辑模块：存储读写全部由调用方注入（油猴脚本传入 GM_getValue / GM_setValue），
+ * 因此可以在 Node 里直接单测。落盘内容只有密文与解密无关的元数据：
+ *
+ *   kd.cache   = {v, at, cursor, lastSyncAt, kdfSalt, kdfIter, wrappedVK,
+ *                 items[], groups[], neverSave[]}         ← 同步密文快照
+ *   kd.queue   = {v, attempts, nextAt, seq, items[], unlocks[], dropped[]}
+ *   kd.offline = {v, fails, until}                        ← 离线主密码尝试计数
+ *
+ * 主密码、AuthKey、明文账号密码一律不写入。离线解锁靠缓存的 kdfSalt/kdfIter 与
+ * wrappedVK（DESIGN 4.5 方案 A），断网时用主密码在本地解出库密钥。
+ */
+(function (root) {
+  'use strict';
+
+  var CACHE_KEY = 'kd.cache';
+  var QUEUE_KEY = 'kd.queue';
+  var OFFLINE_KEY = 'kd.offline';
+  var VERSION = 1;
+
+  // 体积上限按 JSON 字符数计（GM 存储保存的是字符串，字符数近似字节数）。
+  var CACHE_LIMIT = 800000;
+  var QUEUE_LIMIT = 400000;
+  var MAX_QUEUE_ITEMS = 200;
+  var MAX_UNLOCKS = 100;
+  var MAX_DROPPED = 20;
+  // 离线主密码连续失败 5 次锁 15 分钟（与服务端登录限流一致）。
+  var MAX_FAILS = 5;
+  var FAIL_LOCK_MS = 15 * 60 * 1000;
+  // 重试退避：60 秒起翻倍，最长 10 分钟（PROJECT 8）。
+  var BACKOFF_MIN = 60000;
+  var BACKOFF_MAX = 600000;
+
+  function isArray(v) {
+    return Object.prototype.toString.call(v) === '[object Array]';
+  }
+
+  function toNum(v) {
+    return typeof v === 'number' && isFinite(v) ? v : 0;
+  }
+
+  function toStr(v) {
+    return typeof v === 'string' ? v : '';
+  }
+
+  function isId(v) {
+    return typeof v === 'string' && v.length >= 1 && v.length <= 64;
+  }
+
+  // 只保留解密与合并需要的字段，避免把无用内容写进存储。
+  function pickEntry(e) {
+    if (!e || !isId(e.id)) return null;
+    var out = {
+      id: e.id,
+      rev: toNum(e.rev),
+      updatedAt: toNum(e.updatedAt),
+      deleted: !!e.deleted,
+      deletedAt: toNum(e.deletedAt),
+      cipher: toStr(e.cipher)
+    };
+    if (typeof e.sort === 'number') out.sort = e.sort;
+    return out;
+  }
+
+  function pickList(list) {
+    var out = [];
+    if (!isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var e = pickEntry(list[i]);
+      if (e) out.push(e);
+    }
+    return out;
+  }
+
+  /**
+   * 创建缓存/队列实例。
+   * @param {Object} opts {get, set, now, cacheLimit, queueLimit}
+   *   get(key) → string；set(key, text) → 是否写入成功（返回 false 表示超限/不可写）
+   */
+  function create(opts) {
+    opts = opts || {};
+    var get = typeof opts.get === 'function' ? opts.get : function () { return ''; };
+    var set = typeof opts.set === 'function' ? opts.set : function () { return false; };
+    var now = typeof opts.now === 'function' ? opts.now : function () { return Date.now(); };
+    var cacheLimit = toNum(opts.cacheLimit) || CACHE_LIMIT;
+    var queueLimit = toNum(opts.queueLimit) || QUEUE_LIMIT;
+
+    // ---------- 存取基础 ----------
+
+    function readRaw(key) {
+      try {
+        var v = get(key);
+        return typeof v === 'string' ? v : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    // 解析失败、版本不符、结构不对都按「缓存损坏」处理：直接返回 null，联网后全量重拉。
+    function readJSON(key) {
+      var text = readRaw(key);
+      if (!text) return null;
+      var o = null;
+      try {
+        o = JSON.parse(text);
+      } catch (e) {
+        return null;
+      }
+      if (!o || o.v !== VERSION) return null;
+      return o;
+    }
+
+    // 写入前先比对字符数；超限不写，保留旧值，避免写坏缓存。
+    function writeLimited(key, obj, limit) {
+      var text = '';
+      try {
+        text = JSON.stringify(obj);
+      } catch (e) {
+        return false;
+      }
+      if (text.length > limit) return false;
+      try {
+        return set(key, text) !== false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // ---------- 密文缓存 ----------
+
+    function emptyCache() {
+      return {
+        cursor: 0, lastSyncAt: 0,
+        kdfSalt: '', kdfIter: 0, wrappedVK: '',
+        items: [], groups: [], neverSave: []
+      };
+    }
+
+    function normalizeCache(o) {
+      if (!o) return null;
+      if (!isArray(o.items) || !isArray(o.groups) || !isArray(o.neverSave)) return null;
+      return {
+        cursor: toNum(o.cursor),
+        lastSyncAt: toNum(o.lastSyncAt),
+        kdfSalt: toStr(o.kdfSalt),
+        kdfIter: toNum(o.kdfIter),
+        wrappedVK: toStr(o.wrappedVK),
+        items: pickList(o.items),
+        groups: pickList(o.groups),
+        neverSave: pickList(o.neverSave)
+      };
+    }
+
+    // 读取缓存快照；干净启动或缓存损坏时返回 null。
+    function readCache() {
+      return normalizeCache(readJSON(CACHE_KEY));
+    }
+
+    function writeCache(rec) {
+      var out = {
+        v: VERSION, at: now(),
+        cursor: rec.cursor, lastSyncAt: rec.lastSyncAt,
+        kdfSalt: rec.kdfSalt, kdfIter: rec.kdfIter, wrappedVK: rec.wrappedVK,
+        items: rec.items, groups: rec.groups, neverSave: rec.neverSave
+      };
+      return writeLimited(CACHE_KEY, out, cacheLimit);
+    }
+
+    // 保存一次同步得到的密文快照（保留已有的离线解锁材料）。
+    function saveSnapshot(snap) {
+      if (!snap) return false;
+      var prev = readCache() || emptyCache();
+      var rec = {
+        cursor: toNum(snap.cursor),
+        lastSyncAt: toNum(snap.lastSyncAt) || prev.lastSyncAt,
+        kdfSalt: prev.kdfSalt, kdfIter: prev.kdfIter, wrappedVK: prev.wrappedVK,
+        items: pickList(snap.items),
+        groups: pickList(snap.groups),
+        neverSave: pickList(snap.neverSave)
+      };
+      return writeCache(rec);
+    }
+
+    // 保存离线解锁材料：prelogin 的 kdfSalt/kdfIter 与 login 下发的 wrappedVK（都是密文/公开参数）。
+    function saveUnlockMaterial(m) {
+      if (!m) return false;
+      var salt = toStr(m.kdfSalt);
+      var iter = toNum(m.kdfIter);
+      var wrapped = toStr(m.wrappedVK);
+      if (!salt || !iter || !wrapped) return false;
+      var rec = readCache() || emptyCache();
+      rec.kdfSalt = salt;
+      rec.kdfIter = iter;
+      rec.wrappedVK = wrapped;
+      return writeCache(rec);
+    }
+
+    function unlockMaterial() {
+      var c = readCache();
+      if (!c || !c.kdfSalt || !c.kdfIter || !c.wrappedVK) return null;
+      return { kdfSalt: c.kdfSalt, kdfIter: c.kdfIter, wrappedVK: c.wrappedVK };
+    }
+
+    function clearCache() {
+      try { set(CACHE_KEY, ''); } catch (e) { /* 存储不可用时忽略 */ }
+    }
+
+    // ---------- 离线队列 ----------
+
+    function emptyQueue() {
+      return { attempts: 0, nextAt: 0, seq: 0, items: [], unlocks: [], dropped: [] };
+    }
+
+    function readQueue() {
+      var o = readJSON(QUEUE_KEY);
+      var q = emptyQueue();
+      if (!o) return q;
+      q.attempts = toNum(o.attempts);
+      q.nextAt = toNum(o.nextAt);
+      q.seq = toNum(o.seq);
+      q.items = pickList(o.items);
+      if (isArray(o.unlocks)) {
+        for (var i = 0; i < o.unlocks.length; i++) {
+          var u = o.unlocks[i];
+          if (!u || typeof u.id !== 'string' || !u.id) continue;
+          q.unlocks.push({ id: u.id, at: toNum(u.at) });
+        }
+      }
+      if (isArray(o.dropped)) {
+        for (var j = 0; j < o.dropped.length; j++) {
+          var d = o.dropped[j];
+          if (!d || !isId(d.id)) continue;
+          q.dropped.push({ id: d.id, code: toStr(d.code), at: toNum(d.at) });
+        }
+      }
+      return q;
+    }
+
+    function writeQueue(q) {
+      var out = {
+        v: VERSION, attempts: q.attempts, nextAt: q.nextAt, seq: q.seq,
+        items: q.items, unlocks: q.unlocks, dropped: q.dropped
+      };
+      return writeLimited(QUEUE_KEY, out, queueLimit);
+    }
+
+    // 队列里同一 id 只留最新一次（离线连续改两次不必上传中间版本）。
+    function enqueueItem(payload) {
+      var e = pickEntry(payload);
+      if (!e || !e.cipher) return 'invalid';
+      var q = readQueue();
+      for (var i = 0; i < q.items.length; i++) {
+        if (q.items[i].id === e.id) {
+          q.items[i] = e;
+          return writeQueue(q) ? 'ok' : 'full';
+        }
+      }
+      if (q.items.length >= MAX_QUEUE_ITEMS) return 'full';
+      q.items.push(e);
+      return writeQueue(q) ? 'ok' : 'full';
+    }
+
+    // 记录一次离线解锁，联网后补传 POST /unlocks/offline。
+    function enqueueUnlock(at) {
+      var q = readQueue();
+      q.seq += 1;
+      var stamp = toNum(at) || now();
+      q.unlocks.push({ id: 'u' + stamp + '-' + q.seq, at: stamp });
+      while (q.unlocks.length > MAX_UNLOCKS) q.unlocks.shift();
+      return writeQueue(q);
+    }
+
+    function takeItems(limit) {
+      var q = readQueue();
+      var n = toNum(limit) > 0 ? limit : q.items.length;
+      return q.items.slice(0, n);
+    }
+
+    function removeItem(id) {
+      var q = readQueue();
+      var rest = [];
+      for (var i = 0; i < q.items.length; i++) {
+        if (q.items[i].id !== id) rest.push(q.items[i]);
+      }
+      q.items = rest;
+      return writeQueue(q);
+    }
+
+    // 服务端已给出结论（冲突被覆盖/被拒绝）的条目：出队并留痕，避免无限重试。
+    function dropItem(id, code) {
+      var q = readQueue();
+      var rest = [];
+      for (var i = 0; i < q.items.length; i++) {
+        if (q.items[i].id !== id) rest.push(q.items[i]);
+      }
+      q.items = rest;
+      q.dropped.push({ id: id, code: toStr(code), at: now() });
+      while (q.dropped.length > MAX_DROPPED) q.dropped.shift();
+      return writeQueue(q);
+    }
+
+    function takeUnlocks(limit) {
+      var q = readQueue();
+      var n = toNum(limit) > 0 ? limit : q.unlocks.length;
+      return q.unlocks.slice(0, n);
+    }
+
+    function removeUnlock(id) {
+      var q = readQueue();
+      var rest = [];
+      for (var i = 0; i < q.unlocks.length; i++) {
+        if (q.unlocks[i].id !== id) rest.push(q.unlocks[i]);
+      }
+      q.unlocks = rest;
+      return writeQueue(q);
+    }
+
+    function dropped() {
+      return readQueue().dropped;
+    }
+
+    function pending() {
+      var q = readQueue();
+      return { items: q.items.length, unlocks: q.unlocks.length };
+    }
+
+    function pendingCount() {
+      var p = pending();
+      return p.items + p.unlocks;
+    }
+
+    // ---------- 退避与重试节奏 ----------
+
+    function backoff(attempts) {
+      var n = toNum(attempts);
+      if (n <= 0) return 0;
+      var delay = BACKOFF_MIN;
+      for (var i = 1; i < n && delay < BACKOFF_MAX; i++) delay *= 2;
+      return delay > BACKOFF_MAX ? BACKOFF_MAX : delay;
+    }
+
+    function attempts() {
+      return readQueue().attempts;
+    }
+
+    function nextRetryAt() {
+      return readQueue().nextAt;
+    }
+
+    function noteFailure() {
+      var q = readQueue();
+      q.attempts += 1;
+      q.nextAt = now() + backoff(q.attempts);
+      writeQueue(q);
+      return q.nextAt;
+    }
+
+    function noteSuccess() {
+      var q = readQueue();
+      q.attempts = 0;
+      q.nextAt = 0;
+      writeQueue(q);
+    }
+
+    // ---------- 离线主密码尝试限制 ----------
+
+    function offlineGuard() {
+      var o = readJSON(OFFLINE_KEY);
+      if (!o) return { fails: 0, until: 0 };
+      return { fails: toNum(o.fails), until: toNum(o.until) };
+    }
+
+    function writeGuard(fails, until) {
+      try {
+        set(OFFLINE_KEY, JSON.stringify({ v: VERSION, fails: fails, until: until }));
+      } catch (e) { /* 存储不可用时忽略 */ }
+    }
+
+    function offlineLockedUntil() {
+      var g = offlineGuard();
+      return g.until > now() ? g.until : 0;
+    }
+
+    // 记一次离线解锁失败；连续失败达上限后锁 15 分钟。
+    function noteOfflineFail() {
+      var g = offlineGuard();
+      var fails = g.fails + 1;
+      var until = g.until;
+      if (fails >= MAX_FAILS) {
+        fails = 0;
+        until = now() + FAIL_LOCK_MS;
+      }
+      writeGuard(fails, until);
+      return { fails: fails, until: until };
+    }
+
+    function clearOfflineFail() {
+      writeGuard(0, 0);
+    }
+
+    return {
+      readCache: readCache,
+      saveSnapshot: saveSnapshot,
+      saveUnlockMaterial: saveUnlockMaterial,
+      unlockMaterial: unlockMaterial,
+      clearCache: clearCache,
+      enqueueItem: enqueueItem,
+      enqueueUnlock: enqueueUnlock,
+      takeItems: takeItems,
+      removeItem: removeItem,
+      dropItem: dropItem,
+      takeUnlocks: takeUnlocks,
+      removeUnlock: removeUnlock,
+      dropped: dropped,
+      pending: pending,
+      pendingCount: pendingCount,
+      backoff: backoff,
+      attempts: attempts,
+      nextRetryAt: nextRetryAt,
+      noteFailure: noteFailure,
+      noteSuccess: noteSuccess,
+      offlineLockedUntil: offlineLockedUntil,
+      noteOfflineFail: noteOfflineFail,
+      clearOfflineFail: clearOfflineFail
+    };
+  }
+
+  var cache = {
+    create: create,
+    CACHE_KEY: CACHE_KEY,
+    QUEUE_KEY: QUEUE_KEY,
+    OFFLINE_KEY: OFFLINE_KEY,
+    MAX_QUEUE_ITEMS: MAX_QUEUE_ITEMS,
+    BACKOFF_MAX: BACKOFF_MAX,
+    FAIL_MAX: MAX_FAILS
+  };
+  root.KDCache = cache;
+  if (typeof module !== 'undefined' && module.exports) module.exports = cache;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 
@@ -1735,6 +2342,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var STEP_KEY = 'kd.step';
   var PENDING_TTL = 60000;
   var STEP_TTL = 5 * 60 * 1000;
+  // 请求超时 5 秒判离线（DESIGN 6.5 / PROJECT 8）。
+  var REQUEST_TIMEOUT = 5000;
   var TEST_PASSWORD = 'test-master-123';
   var PANEL_HOST_ID = 'keydock-panel-host';
 
@@ -1742,9 +2351,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var C = root.KDCrypto;
   var API = root.KDApi;
   var VAULT = root.KDVault;
+  var CACHE = root.KDCache;
   var PSL = root.KDPsl;
   // 打包异常时静默退出，不影响任何网页。
-  if (!C || !API || !VAULT || !PSL) return;
+  if (!C || !API || !VAULT || !CACHE || !PSL) return;
 
   var apiOrigin = '';
   try { apiOrigin = new URL(API_BASE).origin; } catch (e) { return; }
@@ -1763,6 +2373,11 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var lastHref = location.href;
   var panel = null;
   var dialogOpen = false;
+  // 最近一次网络请求是否成功；离线后按退避自动重试（DESIGN 6.5）。
+  var online = true;
+  var retryTimer = null;
+  var cacheStore = null;
+  var offlineHintShown = false;
 
   // ---------- 工具 ----------
 
@@ -1821,7 +2436,23 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   function gmSet(key, value) {
-    try { GM_setValue(key, value); } catch (e) { /* 存储不可用时静默降级 */ }
+    try {
+      GM_setValue(key, value);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 本地密文缓存与离线队列（userscript/cache.js）。
+  function cache() {
+    if (cacheStore) return cacheStore;
+    cacheStore = CACHE.create({
+      get: gmGet,
+      set: gmSet,
+      now: function () { return Date.now(); }
+    });
+    return cacheStore;
   }
 
   // ---------- GM 传输适配（普通 fetch 不能跨源，必须走 GM_xmlhttpRequest） ----------
@@ -1881,7 +2512,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
           method: 'GET',
           url: API_BASE + '/api/v1/status',
           headers: {},
-          timeout: 8000,
+          timeout: 4000,
           anonymous: false,
           responseType: 'text',
           onload: function (res) {
@@ -1903,11 +2534,23 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       baseURL: API_BASE,
       deviceId: deviceId(),
       fetch: gmFetch,
+      timeout: REQUEST_TIMEOUT,
       getToken: function () { return apiToken; },
       setToken: function (v) { apiToken = v || ''; },
       onUnauthorized: function () { lockLocal(); }
     });
-    vault = VAULT.create({ api: api, crypto: C });
+    vault = VAULT.create({
+      api: api,
+      crypto: C,
+      // 推送因网络失败时把密文交给队列；联网后补传。
+      offlineSink: function (payload) {
+        var r = cache().enqueueItem(payload);
+        if (r === 'ok') markOffline();
+        return r;
+      },
+      // 登录成功后保存离线解锁材料（kdf 参数与 wrappedVK，都是密文/公开参数）。
+      onUnlockMaterial: function (m) { cache().saveUnlockMaterial(m); }
+    });
   }
 
   function lockLocal() {
@@ -1946,19 +2589,130 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
   // 复用同浏览器会话的解锁状态；浏览器重开（sess=new）或校验失败时清掉缓存。
   async function adoptSession() {
-    var cache = readSession();
-    if (!cache) return false;
+    var sess = readSession();
+    if (!sess) return false;
     var status = await gmStatus();
     if (!status || status.sess !== 'kept') { clearSession(); return false; }
     try {
-      api.setToken(cache.token);
-      vault.resumeVK(cache.vk);
+      api.setToken(sess.token);
+      vault.resumeVK(sess.vk);
       await vault.sync();
+      saveCacheSnapshot();
+      markOnline();
       return true;
     } catch (e) {
       lockLocal();
       return false;
     }
+  }
+
+  // ---------- 在线状态、离线队列与重试（DESIGN 6.5 / PROJECT 8） ----------
+
+  // 把内存里的密文快照写入本地缓存，供离线解锁与填写使用。
+  function saveCacheSnapshot() {
+    if (!vault || vault.state !== 'unlocked') return;
+    try { cache().saveSnapshot(vault.snapshot()); } catch (e) { /* 忽略：缓存写失败不影响在线使用 */ }
+  }
+
+  function markOnline() {
+    online = true;
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  }
+
+  function markOffline() {
+    online = false;
+    scheduleRetry();
+  }
+
+  // 离线后按退避重试：60 秒起翻倍，最长 10 分钟；标签切到前台也会立即重试。
+  function scheduleRetry() {
+    if (retryTimer) return;
+    if (!vault || vault.state !== 'unlocked') return;
+    var delay = cache().backoff(cache().attempts());
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (document.hidden) return;
+      syncNow();
+    }, delay > 0 ? delay : 60000);
+  }
+
+  // 补传队列：先补离线解锁记录，再推账号密文；冲突按服务端 updated_at 处理。
+  async function flushQueue() {
+    if (!vault || vault.state !== 'unlocked') return;
+    var unlocks = cache().takeUnlocks(100);
+    if (unlocks.length) {
+      try {
+        await api.call('POST', '/unlocks/offline', {
+          items: unlocks.map(function (u) { return { at: u.at }; })
+        });
+        unlocks.forEach(function (u) { cache().removeUnlock(u.id); });
+      } catch (e) {
+        if (e && e.code === 'NETWORK') throw e;
+        // 服务端拒绝（如时间越界）就丢弃，避免永远卡在队列里。
+        unlocks.forEach(function (u) { cache().removeUnlock(u.id); });
+      }
+    }
+    for (var round = 0; round < 40; round++) {
+      var batch = cache().takeItems(50);
+      if (!batch.length) return;
+      var results = await vault.pushQueued(batch);
+      var down = false;
+      for (var i = 0; i < results.length; i++) {
+        var r = results[i];
+        if (r.status === 'ok') cache().removeItem(r.id);
+        else if (r.status === 'retry') down = true;
+        else cache().dropItem(r.id, r.code || r.status);   // superseded / rejected
+      }
+      if (down) {
+        var err = new Error('KeyDock: 网络中断');
+        err.code = 'NETWORK';
+        throw err;
+      }
+    }
+  }
+
+  // 一次完整同步：先推队列再拉增量，成功后刷新本地密文缓存。
+  function syncNow() {
+    if (!vault || vault.state !== 'unlocked') return Promise.resolve(false);
+    if (syncing) return syncing;
+    syncing = (async function () {
+      try {
+        // 离线解锁后没有令牌：只探测 NAS 是否恢复。补传需要用户重新输入主密码，
+        // 因为令牌与 AuthKey 都不落盘（DESIGN 4.5 方案 A）。
+        if (!api.getToken()) {
+          try {
+            await api.call('GET', '/status', null, { auth: false });
+            markOnline();
+            cache().noteSuccess();
+            var left = cache().pendingCount();
+            if (left > 0 && !offlineHintShown) {
+              offlineHintShown = true;
+              showMessage('已连上 NAS。还有 ' + left
+                + ' 条离线改动待上传：点「密钥坞：解锁」输入主密码即可补传。');
+            }
+          } catch (e) {
+            cache().noteFailure();
+            markOffline();
+          }
+          return false;
+        }
+        await flushQueue();
+        await vault.sync();
+        saveCacheSnapshot();
+        cache().noteSuccess();
+        markOnline();
+        return true;
+      } catch (e) {
+        if (e && e.code === 'NETWORK') {
+          cache().noteFailure();
+          markOffline();
+        }
+        return false;
+      } finally {
+        syncing = null;
+      }
+    })();
+    return syncing;
   }
 
   // ---------- 界面（closed Shadow DOM，隔离页面样式） ----------
@@ -2157,6 +2911,37 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     addButton(p.box, '知道了', closePanel, true);
   }
 
+  // 断网时用本机缓存解锁：kdf 参数与 wrappedVK 都在缓存里，主密码只在内存里用。
+  // 连续失败 5 次锁 15 分钟，避免离线被无限次猜主密码。
+  async function offlineUnlock(pw) {
+    var store = cache();
+    var until = store.offlineLockedUntil();
+    if (until) {
+      var lockErr = new Error('离线尝试过多');
+      lockErr.code = 'LOCKED';
+      lockErr.minutes = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+      throw lockErr;
+    }
+    var material = store.unlockMaterial();
+    var snap = store.readCache();
+    if (!material || !snap) {
+      var noCache = new Error('本机没有离线缓存');
+      noCache.code = 'NO_CACHE';
+      throw noCache;
+    }
+    try {
+      await vault.unlockOffline(pw, material, snap);
+    } catch (e) {
+      if (e && e.code === 'AUTH_FAILED') store.noteOfflineFail();
+      throw e;
+    }
+    store.clearOfflineFail();
+    // 服务端要求联网时补传离线解锁记录（api_v1.go unlocksOffline）。
+    store.enqueueUnlock(Date.now());
+    markOffline();
+    return true;
+  }
+
   // 保证已解锁且已拉取数据；并发调用复用同一个 Promise。
   function ensureData(password) {
     if (vault && vault.state === 'unlocked') return Promise.resolve(true);
@@ -2176,20 +2961,43 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
           if (!pw) return false;
         }
         var p = openPanel();
-        addText(p.box, 'm', '正在解锁并同步…（首次约 1 秒）');
-        await vault.unlock(pw, deviceName()); // unlock 内部已包含一次 sync
-        await saveSession();
+        addText(p.box, 'm', '正在解锁…（连不上 NAS 时改用本机缓存）');
+        var offline = false;
+        try {
+          await vault.unlock(pw, deviceName()); // unlock 内部已包含一次 sync
+          await saveSession();
+          // 拿到新令牌后立即补传离线队列（含离线解锁记录），DESIGN 6.5。
+          await syncNow();
+        } catch (e) {
+          if (!e || e.code !== 'NETWORK') throw e;
+          // 网络不可达：改用本地密文缓存离线解锁（DESIGN 4.5 方案 A）。
+          await offlineUnlock(pw);
+          offline = true;
+        }
+        if (offline) {
+          closePanel();
+        } else {
+          saveCacheSnapshot();
+          markOnline();
+          closePanel();
+        }
         hideFieldIcon();
-        closePanel();
         maybePromptSave();
         return true;
       } catch (e) {
         closePanel();
-        lockLocal();
+        if (!(e && (e.code === 'AUTH_FAILED' || e.code === 'LOCKED' || e.code === 'NO_CACHE'))) {
+          lockLocal();
+        }
         var code = e && e.code;
         var msg = code === 'AUTH_FAILED' ? '主密码错误'
           : (code === 'NETWORK' ? '无法连接密钥坞（NAS）'
-            : (code === 'LOCKED' ? '尝试过于频繁，请稍后再试' : '解锁失败'));
+            : (code === 'LOCKED' ? (e && e.minutes
+              ? '尝试过于频繁，请 ' + e.minutes + ' 分钟后再试'
+              : '尝试过于频繁，请稍后再试')
+              : (code === 'NO_CACHE'
+                ? '本机还没有可用缓存，请先连上 NAS 解锁一次'
+                : '解锁失败')));
         showMessage(msg + '；未读取或填写任何账号。');
         return false;
       } finally {
@@ -2528,7 +3336,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     addButton(p.box, existing ? '更新' : '保存', function () {
       (async function () {
         try {
-          await vault.saveItem({
+          var saved = await vault.saveItem({
             id: existing ? existing.id : undefined,
             url: existing && existing.url ? existing.url : snap.url,
             title: existing && existing.title ? existing.title : (snap.title || hostname()),
@@ -2537,7 +3345,11 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
           });
           clearStep();
           closePanel();
-          showMessage('已加密保存到密钥坞。');
+          saveCacheSnapshot();
+          // 离线保存：已经写进本机队列，联网后自动补传。
+          showMessage(saved && saved.pending
+            ? '已加密保存到本机；连上 NAS 后会自动上传。'
+            : '已加密保存到密钥坞。');
         } catch (e) {
           closePanel();
           showMessage('保存失败：' + (e && e.message ? e.message : '未知错误'));
@@ -2591,6 +3403,30 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   // ---------- 菜单与初始化 ----------
 
   function menuUnlock() {
+    // 离线解锁后没有令牌：重新输入一次主密码，登录成功后自动补传离线改动。
+    if (vault && vault.state === 'unlocked' && !api.getToken()) {
+      showUnlockDialog('输入主密码连上 NAS，补传离线改动；主密码只在内存中使用。').then(function (pw) {
+        if (!pw) return;
+        (async function () {
+          var p = openPanel();
+          addText(p.box, 'm', '正在登录并补传…');
+          try {
+            await vault.unlock(pw, deviceName());
+            await saveSession();
+            saveCacheSnapshot();
+            var ok = await syncNow();
+            showMessage(ok ? '已补传并同步完成。' : '已登录，但补传未完成，稍后会自动重试。');
+          } catch (e) {
+            closePanel();
+            var code = e && e.code;
+            var msg = code === 'AUTH_FAILED' ? '主密码错误'
+              : (code === 'NETWORK' ? '无法连接 NAS' : '登录失败');
+            showMessage(msg + '；离线改动仍保留在本机。');
+          }
+        })();
+      });
+      return;
+    }
     if (vault && vault.state === 'unlocked') { showMessage('已解锁。'); return; }
     ensureData().then(function (ok) {
       if (ok) showMessage('已解锁；本浏览器其他标签页可共用。');
@@ -2601,8 +3437,17 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var lines = [];
     var unlocked = !!(vault && vault.state === 'unlocked');
     lines.push(unlocked ? '状态：已解锁' : '状态：已锁定');
+    lines.push('网络：' + (online ? '在线' : '离线（自动重试，最长 10 分钟一次）'));
     if (unlocked) {
+      if (!api.getToken()) lines.push('登录：离线解锁（补传需重新输入主密码）');
       try { lines.push('账号：' + vault.items().length + ' 条'); } catch (e) { /* 忽略 */ }
+      var q = cache().pending();
+      lines.push('待上传：' + (q.items + q.unlocks) + ' 条'
+        + (q.unlocks ? '（离线解锁记录 ' + q.unlocks + ' 条）' : ''));
+      var at = vault.lastSyncAt;
+      lines.push('最近同步：' + (at ? new Date(at).toLocaleString() : '尚未同步'));
+      var dropped = cache().dropped().length;
+      if (dropped) lines.push('冲突已按服务端版本处理：' + dropped + ' 条');
     }
     lines.push('站点：' + hostname());
     lines.push(readSession() ? '本浏览器会话：已共享' : '本浏览器会话：未共享');
@@ -2622,13 +3467,16 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     });
     GM_registerMenuCommand('密钥坞：立即同步', function () {
       if (!vault || vault.state !== 'unlocked') { showMessage('请先解锁。'); return; }
-      if (syncing) return;
-      syncing = vault.sync().then(function () {
-        syncing = null;
-        showMessage('同步完成。');
-      }, function (e) {
-        syncing = null;
-        showMessage('同步失败：' + (e && e.code === 'NETWORK' ? '无法连接 NAS' : '请稍后再试'));
+      if (syncing) { showMessage('正在同步，请稍候。'); return; }
+      var p = openPanel();
+      addText(p.box, 'm', '正在同步…（先补传离线改动，再拉取增量）');
+      syncNow().then(function (ok) {
+        if (ok) {
+          var q = cache().pending();
+          showMessage('同步完成。' + (q.items + q.unlocks ? '\n待上传：' + (q.items + q.unlocks) + ' 条' : ''));
+        } else {
+          showMessage('同步失败：无法连接 NAS，已转为离线模式，稍后自动重试。');
+        }
       });
     });
     GM_registerMenuCommand('密钥坞：状态', menuStatus);
@@ -2656,6 +3504,12 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     document.addEventListener('keydown', onKeydownCapture, true);
     window.addEventListener('scroll', repositionFieldIcon, true);
     window.addEventListener('resize', repositionFieldIcon, true);
+    // 标签切回前台时立即重试一次（DESIGN 6.5）。
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || online) return;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      syncNow();
+    });
 
     // 单页应用路由变化后重试识别。
     setInterval(function () {
