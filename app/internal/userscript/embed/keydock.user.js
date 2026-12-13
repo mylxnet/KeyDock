@@ -14,7 +14,6 @@
 // @downloadURL  __KD_PUBLIC_URL__/keydock.user.js
 // @updateURL    __KD_PUBLIC_URL__/keydock.meta.js
 // @run-at       document-idle
-// @noframes
 // ==/UserScript==
 
 // ==== 来源：userscript/vendor/noble/noble.bundle.js ====
@@ -1649,12 +1648,39 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       if (typeof api.setToken === 'function') api.setToken('');
     }
 
+    // 导出库密钥原始字节：仅供油猴脚本把解锁状态暂存到本浏览器会话。
+    // 管理后台使用原生 Web Crypto，VK 是不可导出的 CryptoKey，返回空串表示不支持。
+    function exportVK() {
+      needUnlocked();
+      if (vk instanceof Uint8Array) return C.b64encode(vk);
+      if (typeof ArrayBuffer !== 'undefined' && vk instanceof ArrayBuffer) {
+        return C.b64encode(new Uint8Array(vk));
+      }
+      return '';
+    }
+
+    // 用暂存的库密钥恢复解锁状态；令牌由调用方通过 api.setToken 设置。
+    function resumeVK(encoded) {
+      var raw = null;
+      try { raw = C.b64decode(String(encoded || '')); } catch (e) { raw = null; }
+      if (raw && !(raw instanceof Uint8Array)) {
+        try { raw = new Uint8Array(raw); } catch (e) { raw = null; }
+      }
+      if (!raw || raw.length !== 32) throw kdError('BAD_SESSION', '本机会话数据无效');
+      vk = raw;
+      resetCache();
+      state = 'unlocked';
+      lastSyncAt = now();
+    }
+
     var vault = {
       probe: probe,
       init: init,
       unlock: unlock,
       recover: recover,
       lock: lock,
+      exportVK: exportVK,
+      resumeVK: resumeVK,
       sync: sync,
       items: function () { needUnlocked(); return activeItems().map(publicItem); },
       deleted: function () {
@@ -1698,12 +1724,17 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 (function () {
   'use strict';
 
-  // 5a 只处理顶层页面；分步登录、iframe、会话共享在 5b/6 实现。
-  if (window.top !== window.self) return;
-
   var API_BASE = '__KD_PUBLIC_URL__';
   var VERSION = '__KD_VERSION__';
   var DEVICE_KEY = 'keydock.device';
+  // 本浏览器会话内共享的解锁状态（VK + 令牌）；浏览器关闭后由 kd_sess 判定作废。
+  var SESSION_KEY = 'kd.session';
+  // 待保存凭据：提交后 60 秒内跨页面有效（DESIGN 6.2）。
+  var PENDING_KEY = 'kd.pending';
+  // 分步登录第一步的用户名：5 分钟内有效（DESIGN 6.3）。
+  var STEP_KEY = 'kd.step';
+  var PENDING_TTL = 60000;
+  var STEP_TTL = 5 * 60 * 1000;
   var TEST_PASSWORD = 'test-master-123';
   var PANEL_HOST_ID = 'keydock-panel-host';
 
@@ -1720,13 +1751,18 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   // 管理后台自身的页面不注入脚本。
   if (location.origin === apiOrigin) return;
 
+  var inFrame = false;
+  try { inFrame = window.top !== window.self; } catch (e) { inFrame = true; }
+
   var apiToken = '';
   var api = null;
   var vault = null;
   var loading = null;
+  var adopting = null;
   var syncing = null;
   var lastHref = location.href;
   var panel = null;
+  var dialogOpen = false;
 
   // ---------- 工具 ----------
 
@@ -1742,6 +1778,26 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     return window.isSecureContext === true;
   }
 
+  // 取顶层页面的主域名；取不到返回空串（按跨主域处理，DESIGN 4.8）。
+  function topBase() {
+    var ref = '';
+    try {
+      var origins = location.ancestorOrigins;
+      if (origins && origins.length) ref = origins[origins.length - 1];
+    } catch (e) { ref = ''; }
+    if (!ref) ref = document.referrer || '';
+    if (!ref) return '';
+    try { return PSL.baseDomain(new URL(ref).hostname.toLowerCase()); } catch (e) { return ''; }
+  }
+
+  // 允许自动填写的场景：HTTPS 顶层页；iframe 需与顶层同主域。
+  function canAutoFillHere() {
+    if (!isSecure()) return false;
+    if (!inFrame) return true;
+    var base = topBase();
+    return !!base && base === siteBase();
+  }
+
   function deviceId() {
     var id = GM_getValue(DEVICE_KEY, '');
     if (/^[A-Za-z0-9_-]{22,64}$/.test(id)) return id;
@@ -1755,6 +1811,17 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var browser = /Edg\//.test(ua) ? 'Edge'
       : (/Firefox\//.test(ua) ? 'Firefox' : (/Chrome\//.test(ua) ? 'Chrome' : '浏览器'));
     return 'Windows · ' + browser;
+  }
+
+  function gmGet(key) {
+    try {
+      var v = GM_getValue(key, '');
+      return typeof v === 'string' ? v : '';
+    } catch (e) { return ''; }
+  }
+
+  function gmSet(key, value) {
+    try { GM_setValue(key, value); } catch (e) { /* 存储不可用时静默降级 */ }
   }
 
   // ---------- GM 传输适配（普通 fetch 不能跨源，必须走 GM_xmlhttpRequest） ----------
@@ -1806,6 +1873,30 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     });
   }
 
+  // 带 cookie 的 /status：服务端据此下发/校验 kd_sess，用于判断「浏览器是否重开」。
+  function gmStatus() {
+    return new Promise(function (resolve) {
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: API_BASE + '/api/v1/status',
+          headers: {},
+          timeout: 8000,
+          anonymous: false,
+          responseType: 'text',
+          onload: function (res) {
+            var data = null;
+            try { data = JSON.parse(res.responseText || ''); } catch (e) { data = null; }
+            resolve(data);
+          },
+          onerror: function () { resolve(null); },
+          ontimeout: function () { resolve(null); },
+          onabort: function () { resolve(null); }
+        });
+      } catch (e) { resolve(null); }
+    });
+  }
+
   function ensureClients() {
     if (vault) return;
     api = API.create({
@@ -1822,6 +1913,52 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   function lockLocal() {
     apiToken = '';
     if (vault) vault.lock();
+    clearSession();
+  }
+
+  // ---------- 本浏览器会话共享（DESIGN 4.5 方案 A） ----------
+
+  function readSession() {
+    var raw = gmGet(SESSION_KEY);
+    if (!raw) return null;
+    var o = null;
+    try { o = JSON.parse(raw); } catch (e) { return null; }
+    if (!o || o.v !== 1) return null;
+    if (typeof o.token !== 'string' || !o.token || typeof o.vk !== 'string' || !o.vk) return null;
+    return o;
+  }
+
+  function clearSession() {
+    gmSet(SESSION_KEY, '');
+  }
+
+  // 解锁成功后暂存 VK 与令牌；同时请求一次 status 让服务端下发 kd_sess。
+  async function saveSession() {
+    if (!vault || vault.state !== 'unlocked') return;
+    var vk = '';
+    try { vk = vault.exportVK(); } catch (e) { vk = ''; }
+    if (!vk) return;
+    gmSet(SESSION_KEY, JSON.stringify({
+      v: 1, token: api.getToken(), vk: vk, at: Date.now()
+    }));
+    await gmStatus();
+  }
+
+  // 复用同浏览器会话的解锁状态；浏览器重开（sess=new）或校验失败时清掉缓存。
+  async function adoptSession() {
+    var cache = readSession();
+    if (!cache) return false;
+    var status = await gmStatus();
+    if (!status || status.sess !== 'kept') { clearSession(); return false; }
+    try {
+      api.setToken(cache.token);
+      vault.resumeVK(cache.vk);
+      await vault.sync();
+      return true;
+    } catch (e) {
+      lockLocal();
+      return false;
+    }
   }
 
   // ---------- 界面（closed Shadow DOM，隔离页面样式） ----------
@@ -1833,7 +1970,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     'border-radius:10px;background:#ffffff;color:#0f172a;box-shadow:0 8px 32px rgba(15,23,42,.18);',
     'font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif}',
     '.t{display:block;margin:0 0 8px;font-weight:600;font-size:14px}',
-    '.m{display:block;margin:0 0 10px;color:#475569;font-size:13px;word-break:break-all}',
+    '.m{display:block;margin:0 0 10px;color:#475569;font-size:13px;word-break:break-all;white-space:pre-line}',
     '.e{display:block;margin:0 0 10px;color:#b91c1c;font-size:13px}',
     'button{display:block;width:100%;margin:6px 0 0;padding:9px 10px;border:1px solid #94a3b8;',
     'border-radius:6px;background:#ffffff;color:#0f172a;text-align:left;cursor:pointer;',
@@ -1845,7 +1982,12 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     'border-radius:6px;background:#ffffff;color:#0f172a;font:14px system-ui,"Microsoft YaHei",sans-serif}',
     '.launcher{position:fixed;z-index:2147483646;right:16px;bottom:16px;width:auto;margin:0;',
     'padding:9px 14px;border:1px solid #0f766e;border-radius:8px;background:#0f766e;color:#ffffff;',
-    'cursor:pointer;font:13px system-ui,"Microsoft YaHei",sans-serif}'
+    'cursor:pointer;font:13px system-ui,"Microsoft YaHei",sans-serif}',
+    '.keyicon{position:fixed;z-index:2147483645;width:22px;height:22px;margin:0;padding:0;',
+    'border:1px solid #0f766e;border-radius:5px;background:#ffffff;color:#0f766e;',
+    'text-align:center;line-height:20px;cursor:pointer;font:12px system-ui,"Microsoft YaHei",sans-serif;',
+    'box-shadow:0 1px 4px rgba(15,23,42,.22)}',
+    '.keyicon:hover{background:#0f766e;color:#ffffff}'
   ].join('');
 
   function closePanel() {
@@ -1890,7 +2032,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     return btn;
   }
 
-  // HTTP 页面专用：小图标入口，点击后才解锁与填写。
+  // HTTP 页面与跨主域 iframe：右下角入口，点击后才解锁与填写。
   var launcher = null;
   function showLauncher() {
     if (launcher && launcher.parentNode) return;
@@ -1911,6 +2053,58 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     launcher = host;
   }
 
+  // 未解锁时在密码框旁显示的小图标（DESIGN 6.3）。
+  var fieldIcon = null;
+
+  function hideFieldIcon() {
+    if (fieldIcon && fieldIcon.host && fieldIcon.host.parentNode) {
+      fieldIcon.host.parentNode.removeChild(fieldIcon.host);
+    }
+    fieldIcon = null;
+  }
+
+  function repositionFieldIcon() {
+    if (!fieldIcon) return;
+    var el = fieldIcon.target;
+    if (!el || !el.isConnected) { hideFieldIcon(); return; }
+    var rect = el.getBoundingClientRect();
+    if (rect.width < 32 || rect.height < 16) { hideFieldIcon(); return; }
+    var size = 22;
+    var top = rect.top + (rect.height - size) / 2;
+    var left = rect.right - size - 4;
+    if (left < rect.left) left = rect.left + 4;
+    top = Math.max(2, Math.min(window.innerHeight - size - 2, top));
+    left = Math.max(2, Math.min(window.innerWidth - size - 2, left));
+    fieldIcon.btn.style.top = Math.round(top) + 'px';
+    fieldIcon.btn.style.left = Math.round(left) + 'px';
+  }
+
+  function showFieldIcon(fields) {
+    var target = fields && fields.password;
+    if (!target) return;
+    if (!target.isConnected) return;
+    if (fieldIcon && fieldIcon.target === target) { repositionFieldIcon(); return; }
+    hideFieldIcon();
+    var host = document.createElement('div');
+    var sh = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent = PANEL_CSS;
+    sh.appendChild(style);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'keyicon';
+    btn.textContent = '钥';
+    btn.title = '用密钥坞填写';
+    btn.addEventListener('click', function () {
+      hideFieldIcon();
+      startFillFlow(true);
+    });
+    sh.appendChild(btn);
+    (document.body || document.documentElement).appendChild(host);
+    fieldIcon = { host: host, btn: btn, target: target };
+    repositionFieldIcon();
+  }
+
   // ---------- 解锁 ----------
 
   var unlockedPromptCancel = null;
@@ -1927,10 +2121,12 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       p.box.appendChild(input);
       var errBox = addText(p.box, 'e', '');
       var done = false;
+      dialogOpen = true;
 
       function finish(ok, value) {
         if (done) return;
         done = true;
+        dialogOpen = false;
         unlockedPromptCancel = null;
         closePanel();
         resolve(ok ? value : null);
@@ -1967,16 +2163,25 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     if (loading) return loading;
     ensureClients();
     loading = (async function () {
-      var pw = password;
-      if (!pw) {
-        pw = await showUnlockDialog('解锁后才能读取本机解密出的账号；主密码不会离开这台电脑。');
-        if (!pw) return false;
-      }
-      var p = openPanel();
-      addText(p.box, 'm', '正在解锁并同步…（首次约 1 秒）');
       try {
+        var pw = password;
+        if (!pw) {
+          // 先尝试复用本浏览器会话的解锁状态，避免每个标签页都输主密码。
+          if (await adoptSession()) {
+            hideFieldIcon();
+            maybePromptSave();
+            return true;
+          }
+          pw = await showUnlockDialog('解锁后才能读取本机解密出的账号；主密码不会离开这台电脑。');
+          if (!pw) return false;
+        }
+        var p = openPanel();
+        addText(p.box, 'm', '正在解锁并同步…（首次约 1 秒）');
         await vault.unlock(pw, deviceName()); // unlock 内部已包含一次 sync
+        await saveSession();
+        hideFieldIcon();
         closePanel();
+        maybePromptSave();
         return true;
       } catch (e) {
         closePanel();
@@ -1992,6 +2197,22 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       }
     })();
     return loading;
+  }
+
+  // 不弹对话框的解锁尝试：仅复用本浏览器会话；失败由调用方显示解锁图标。
+  function ensureDataQuiet() {
+    if (vault && vault.state === 'unlocked') return Promise.resolve(true);
+    if (loading) return loading.then(function (v) { return v === true; });
+    if (adopting) return adopting;
+    ensureClients();
+    adopting = adoptSession().then(function (ok) {
+      adopting = null;
+      return ok;
+    }, function () {
+      adopting = null;
+      return false;
+    });
+    return adopting;
   }
 
   // ---------- 站点匹配 ----------
@@ -2013,8 +2234,86 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   function neverSaved() {
+    if (!vault || vault.state !== 'unlocked') return false;
     var list = vault.neverSave();
     return list.some(function (n) { return n.host === siteBase() || n.host === hostname(); });
+  }
+
+  // ---------- 分步登录（DESIGN 6.3） ----------
+
+  function readStep() {
+    var raw = gmGet(STEP_KEY);
+    if (!raw) return null;
+    var o = null;
+    try { o = JSON.parse(raw); } catch (e) { return null; }
+    if (!o || o.v !== 1 || !o.base || !o.username) return null;
+    if (!o.at || Date.now() - o.at > STEP_TTL || o.at > Date.now() + 5000) {
+      gmSet(STEP_KEY, '');
+      return null;
+    }
+    return o;
+  }
+
+  function writeStep(username) {
+    gmSet(STEP_KEY, JSON.stringify({
+      v: 1, base: siteBase(), username: String(username || ''), at: Date.now()
+    }));
+  }
+
+  function clearStep() {
+    gmSet(STEP_KEY, '');
+  }
+
+  function stepUsername() {
+    var step = readStep();
+    if (!step || step.base !== siteBase()) return '';
+    return step.username;
+  }
+
+  // 只有用户名框（没有可见密码框）的表单，且输入框明显是账号类字段。
+  function findUsernameOnlyForm() {
+    var pwds = document.querySelectorAll('input[type="password"]');
+    for (var i = 0; i < pwds.length; i++) {
+      if (visible(pwds[i])) return null;
+    }
+    var list = [];
+    var all = document.querySelectorAll('input');
+    for (var j = 0; j < all.length; j++) {
+      var type = String(all[j].type || 'text').toLowerCase();
+      if ((type === 'text' || type === 'email' || type === 'tel') && visible(all[j])) {
+        list.push(all[j]);
+      }
+    }
+    if (list.length !== 1) return null;
+    var input = list[0];
+    var form = input.form || input.closest('form');
+    if (!form) return null;
+    var ac = String(input.getAttribute('autocomplete') || '').toLowerCase();
+    var name = String(input.getAttribute('name') || '').toLowerCase() + ' ' +
+      String(input.id || '').toLowerCase();
+    if (ac !== 'username' && ac !== 'email' && !/user|login|account|email|phone|mail|mobile/.test(name)) {
+      return null;
+    }
+    return { form: form, username: input };
+  }
+
+  function captureStep(target) {
+    var form = target && (target.form || (target.closest ? target.closest('form') : null));
+    if (!form) return false;
+    var fields = findUsernameOnlyForm();
+    if (!fields || fields.form !== form) return false;
+    var value = String(fields.username.value || '').trim();
+    if (!value || value.length > 120) return false;
+    writeStep(value);
+    return true;
+  }
+
+  function applyStepUsername(fields) {
+    if (!fields || !fields.username) return false;
+    if (String(fields.username.value || '').trim()) return false;
+    var name = stepUsername();
+    if (!name) return false;
+    return fillValue(fields.username, name);
   }
 
   // ---------- 表单识别与填写 ----------
@@ -2087,8 +2386,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   // 只填不提交；不改页面样式、不弹「已填写」提示。
-  function fillAccount(account) {
-    var fields = findLoginForm();
+  function fillAccount(account, ready) {
+    var fields = ready || findLoginForm();
     if (!fields) { showMessage('没有找到唯一可见的用户名/密码输入框，未填写任何内容。'); return false; }
     var ok = true;
     if (fields.username && account.username) {
@@ -2099,39 +2398,41 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     return ok;
   }
 
-  function showAccountList(items) {
+  function showAccountList(items, ready) {
     var p = openPanel();
     addText(p.box, 't', '选择要填入的账号');
-    if (!isSecure()) {
-      addText(p.box, 'm', '当前是 HTTP 页面：密码填入后页面自身可读，请确认站点可信。');
+    if (!isSecure() || (inFrame && !canAutoFillHere())) {
+      addText(p.box, 'm', '当前页面不能自动填写：密码填入后该页面自身可读，请确认站点可信。');
     }
     items.forEach(function (item) {
       var label = (item.title || itemHost(item.url)) + ' · ' + item.username;
       addButton(p.box, label, function () {
         closePanel();
-        fillAccount(item);
+        fillAccount(item, ready);
       });
     });
     addButton(p.box, '取消', closePanel);
   }
 
-  // 自动填写（仅 HTTPS 站点）；HTTP 站点只显示入口图标。
+  // 自动填写：HTTPS 顶层页、或与顶层同主域的 iframe（DESIGN 6.3 / 4.8）。
   async function autoFill() {
-    if (!isSecure()) { showLauncher(); return; }
+    if (!canAutoFillHere()) { showLauncher(); return; }
     var fields = findLoginForm();
     if (!fields) return;
 
-    var ok = await ensureData();
-    if (!ok) return;
+    var ok = await ensureDataQuiet();
+    if (!ok) { showFieldIcon(fields); return; }   // 未解锁：显示图标，不弹对话框
+    hideFieldIcon();
     if (neverSaved()) return;
 
+    applyStepUsername(fields);
     var items = matchingItems();
     if (!items.length) return;
     if (items.length === 1) {
-      fillAccount(items[0]);
+      fillAccount(items[0], fields);
       return;
     }
-    showAccountList(items);
+    showAccountList(items, fields);
   }
 
   function startFillFlow(fromLauncher) {
@@ -2145,35 +2446,70 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         return;
       }
       if (items.length === 1) {
-        if (!fillAccount(items[0])) return;
+        fillAccount(items[0]);
         return;
       }
       showAccountList(items);
     })();
   }
 
-  // ---------- 保存提示 ----------
+  // ---------- 保存提示（跨页面暂存 60 秒，DESIGN 6.2） ----------
 
-  var captured = null;
+  function readPending() {
+    var raw = gmGet(PENDING_KEY);
+    if (!raw) return null;
+    var o = null;
+    try { o = JSON.parse(raw); } catch (e) { clearPending(); return null; }
+    if (!o || o.v !== 1 || !o.base || !o.password) { clearPending(); return null; }
+    if (!o.at || Date.now() - o.at > PENDING_TTL || o.at > Date.now() + 5000) {
+      clearPending();
+      return null;
+    }
+    return o;
+  }
+
+  function writePending(rec) {
+    gmSet(PENDING_KEY, JSON.stringify({
+      v: 1, base: rec.base, host: rec.host, title: rec.title, url: rec.url,
+      username: rec.username, password: rec.password, at: Date.now()
+    }));
+  }
+
+  function clearPending() {
+    gmSet(PENDING_KEY, '');
+  }
 
   function captureFromEvent(target) {
-    var form = target && (target.form || target.closest ? target.closest('form') : null);
+    var form = target && (target.form || (target.closest ? target.closest('form') : null));
     if (!form) return;
     var fields = findLoginForm();
     if (!fields || fields.form !== form) return;
-    var user = fields.username ? fields.username.value : '';
-    var pass = fields.password ? fields.password.value : '';
+    var user = fields.username ? String(fields.username.value || '') : '';
+    var pass = String(fields.password.value || '');
     if (!pass) return;
-    captured = { form: form, username: String(user || ''), password: String(pass), at: Date.now() };
+    if (!user) user = stepUsername();   // 分步登录：用户名来自上一页
+    writePending({
+      base: siteBase(),
+      host: hostname(),
+      title: document.title || hostname(),
+      url: location.origin + location.pathname,
+      username: user,
+      password: pass
+    });
   }
 
   function maybePromptSave() {
-    if (!captured) return;
-    var snap = captured;
-    captured = null;
-    if (!snap.password) return;
-    if (Date.now() - snap.at > 15000) return;
-    if (!vault || vault.state !== 'unlocked') return;
+    if (dialogOpen) return;                        // 解锁对话框打开时先让路，稍后由解锁流程触发
+    if (!vault || vault.state !== 'unlocked') return; // 锁定时保留待保存记录
+    var rec = readPending();
+    if (!rec) return;
+    if (rec.base !== siteBase()) return;           // 其他站点留下的记录，不在这里消费
+    clearPending();
+    promptSave(rec);
+  }
+
+  function promptSave(snap) {
+    if (!snap || !snap.password) return;
     if (neverSaved()) return;
 
     var items = vault.items().filter(function (it) { return itemMatches(it); });
@@ -2181,25 +2517,25 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     for (var i = 0; i < items.length; i++) {
       if (String(items[i].username) === snap.username) { existing = items[i]; break; }
     }
-    if (existing && existing.password === snap.password) return; // 完全一致，不打扰
+    if (existing && existing.password === snap.password) { clearStep(); return; } // 完全一致，不打扰
 
     var p = openPanel();
     addText(p.box, 't', existing ? '更新密钥坞里的密码？' : '保存到密钥坞？');
-    addText(p.box, 'm', hostname() + (snap.username ? ' · ' + snap.username : ''));
+    addText(p.box, 'm', (snap.host || hostname()) + (snap.username ? ' · ' + snap.username : ''));
     if (!isSecure()) {
       addText(p.box, 'm', '当前是 HTTP 页面，密码在传输与页面中都可能被读取。');
     }
-    var tmp = snap.password;
     addButton(p.box, existing ? '更新' : '保存', function () {
       (async function () {
         try {
           await vault.saveItem({
             id: existing ? existing.id : undefined,
-            url: location.origin + location.pathname,
-            title: document.title || hostname(),
+            url: existing && existing.url ? existing.url : snap.url,
+            title: existing && existing.title ? existing.title : (snap.title || hostname()),
             username: snap.username,
-            password: tmp
+            password: snap.password
           });
+          clearStep();
           closePanel();
           showMessage('已加密保存到密钥坞。');
         } catch (e) {
@@ -2208,10 +2544,14 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         }
       })();
     }, true);
-    addButton(p.box, '不保存', closePanel);
+    addButton(p.box, '不保存', function () {
+      clearStep();
+      closePanel();
+    });
     addButton(p.box, '此网站永不保存', function () {
       (async function () {
-        try { await vault.addNeverSave(siteBase()); } catch (e) { /* 失败也不影响本次选择 */ }
+        try { await vault.addNeverSave(snap.base || siteBase()); } catch (e) { /* 失败也不影响本次选择 */ }
+        clearStep();
         closePanel();
       })();
     });
@@ -2219,6 +2559,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
   function onDocumentSubmit(e) {
     captureFromEvent(e.target);
+    captureStep(e.target);
     setTimeout(maybePromptSave, 700);
   }
 
@@ -2228,23 +2569,56 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var btn = el.closest('button, input[type="submit"], input[type="button"]');
     if (!btn) return;
     captureFromEvent(btn);
+    captureStep(btn);
     setTimeout(maybePromptSave, 700);
   }
 
   function onKeydownCapture(e) {
     if (e.key !== 'Enter') return;
     captureFromEvent(e.target);
+    captureStep(e.target);
     setTimeout(maybePromptSave, 700);
+  }
+
+  // 页面跳转后：新页面检查是否有本站待保存凭据。
+  async function appearPending() {
+    if (!readPending()) return;
+    var ok = await ensureDataQuiet();
+    if (!ok) return;
+    maybePromptSave();
   }
 
   // ---------- 菜单与初始化 ----------
 
+  function menuUnlock() {
+    if (vault && vault.state === 'unlocked') { showMessage('已解锁。'); return; }
+    ensureData().then(function (ok) {
+      if (ok) showMessage('已解锁；本浏览器其他标签页可共用。');
+    });
+  }
+
+  function menuStatus() {
+    var lines = [];
+    var unlocked = !!(vault && vault.state === 'unlocked');
+    lines.push(unlocked ? '状态：已解锁' : '状态：已锁定');
+    if (unlocked) {
+      try { lines.push('账号：' + vault.items().length + ' 条'); } catch (e) { /* 忽略 */ }
+    }
+    lines.push('站点：' + hostname());
+    lines.push(readSession() ? '本浏览器会话：已共享' : '本浏览器会话：未共享');
+    showMessage(lines.join('\n'));
+  }
+
   function registerMenu() {
     if (typeof GM_registerMenuCommand !== 'function') return;
+    GM_registerMenuCommand('密钥坞：解锁', menuUnlock);
     GM_registerMenuCommand('密钥坞：填入账号', function () { startFillFlow(true); });
     GM_registerMenuCommand('密钥坞：立即锁定', function () {
       lockLocal();
-      showMessage('已锁定，本页内存中的密钥已清除。');
+      hideFieldIcon();
+      lastHref = location.href;
+      if (!canAutoFillHere()) showLauncher();
+      showMessage('已锁定；本浏览器会话的解锁状态已清除。');
     });
     GM_registerMenuCommand('密钥坞：立即同步', function () {
       if (!vault || vault.state !== 'unlocked') { showMessage('请先解锁。'); return; }
@@ -2257,6 +2631,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         showMessage('同步失败：' + (e && e.code === 'NETWORK' ? '无法连接 NAS' : '请稍后再试'));
       });
     });
+    GM_registerMenuCommand('密钥坞：状态', menuStatus);
     GM_registerMenuCommand('密钥坞：打开管理后台', function () {
       window.open(API_BASE, '_blank', 'noopener');
     });
@@ -2279,18 +2654,22 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     document.addEventListener('submit', onDocumentSubmit, true);
     document.addEventListener('click', onClickCapture, true);
     document.addEventListener('keydown', onKeydownCapture, true);
+    window.addEventListener('scroll', repositionFieldIcon, true);
+    window.addEventListener('resize', repositionFieldIcon, true);
 
     // 单页应用路由变化后重试识别。
     setInterval(function () {
+      if (fieldIcon) repositionFieldIcon();
       if (location.href === lastHref) return;
       lastHref = location.href;
       closePanel();
       setTimeout(autoFill, 600);
     }, 1500);
 
-    if (!isSecure()) showLauncher();
+    if (!canAutoFillHere()) showLauncher();
     setTimeout(autoFill, 300);
     setTimeout(autoFill, 1800);
+    setTimeout(appearPending, 900);
   }
 
   if (document.readyState === 'loading') {

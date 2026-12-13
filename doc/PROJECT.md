@@ -150,21 +150,24 @@ CREATE TABLE backups(file TEXT PRIMARY KEY, kind TEXT, size INT, created_at INT)
 3. 客户端拉取：`GET /sync?since=cursor`，合并到本地缓存，更新 cursor。
 4. 时钟：`/status.serverTime` 与本机相差 > 5 分钟时提示。
 
-### 6.2 油猴脚本解锁状态（阶段 0 已验证，2026-12-12）
+### 6.2 油猴脚本解锁状态（阶段 0 验证 cookie，5b 落地共享）
 - 服务端在请求不带 `kd_sess` 时下发会话 cookie `kd_sess=<随机>; Path=/; Secure; HttpOnly; SameSite=None`（无 Expires），浏览器关闭即消失。
-- 脚本解锁后把 VK 加密存入 `GM_setValue('kd.session')`，并记录当时的 `kd_sess` 绑定值（服务端在 status 中返回该会话的不可逆标识）；每次使用前请求 status，`sess=new` 或标识不一致即清除 `kd.session`，回到锁定状态。
+- 脚本解锁后把 `{v:1, token, vk(base64)}` 存入 `GM_setValue('kd.session')`，并立即带 cookie 请求一次 `/status`，确保服务端已下发 `kd_sess`。
+- 复用前带 cookie 请求 `/status`：`sess=new`（浏览器重开）或请求失败即清空 `kd.session` 并要求重新解锁；`sess=kept` 才 `api.setToken` + `vault.resumeVK` + `sync`。
+- 说明：VK 以 base64 明文暂存在 Tampermonkey 存储（仅脚本可读），不做无效的「再包一层」；取舍见 DESIGN 4.11。
 - 实测：Chrome、Edge、Firefox 完全关闭浏览器后均为 `sess=new`；GM_cookie 在 localhost 下写入失败，不采用。
 - 注意：Edge「启动增强」或「继续上次浏览」会让浏览器后台常驻，此时不会锁定，写入 README 故障排查。
 
-### 6.3 表单识别（detect.js）
+### 6.3 表单识别（脚本内 detect 逻辑）
 - 候选密码框：`input[type=password]` 且可见（尺寸 > 0、非 `display:none`/`visibility:hidden`、不在屏幕外）。
-- 用户名框：同表单（或同容器）内密码框之前最近的 `text/email/tel` 框，参考 `autocomplete`、`name/id` 含 user/login/email/phone/account 的权重。
-- 注册/改密页识别：两个及以上密码框且有 `new-password` → 不自动填写，仅保存提示。
-- 提交捕获：`submit` 事件、提交按钮 click、密码框 Enter、页面卸载前与 SPA URL 变化（拦截 `history.pushState`）时读取最后一次输入值。
-- 分步登录：只有用户名框时，提交后把 `{baseDomain, username, at}` 存入 `GM_setValue('kd.step')`，5 分钟有效。
-- 待保存凭据：`GM_setValue('kd.pending')` 暂存 60 秒，跳转后新页面弹出保存提示。
-- iframe：脚本在 frame 内运行；frame 主域与 `window.top` 主域相同（通过 `document.referrer`/`ancestorOrigins` 判断，取不到视为不同）才自动填写，否则仅在点击图标后填写。
+- 用户名框：同表单内密码框之前最近的 `text/email/tel` 框，参考 `autocomplete`、`name/id` 含 user/login/email/phone/account 的权重。
+- 注册/改密页识别：可见密码框不为 1 个，或 `autocomplete=new-password` → 不自动填写，也不提示保存。
+- 提交捕获：`submit` 事件、提交按钮 click、密码框 Enter；SPA 用每 1.5 秒比对 URL 的方式重试识别。
+- 分步登录：只有用户名框（无可见密码框）的表单提交时，把 `{baseDomain, username, at}` 存入 `GM_setValue('kd.step')`，5 分钟有效；密码页用户名框为空时自动补上，保存提示也用这个用户名。
+- 待保存凭据：`GM_setValue('kd.pending')` 暂存 60 秒（提交时立即写），跳转后的新页面在解锁状态下弹出保存提示；只消费一次。
+- iframe：脚本在 frame 内运行；`ancestorOrigins` 最外层（取不到时用 `document.referrer`）的主域与当前 frame 主域相同才自动填写，不同或取不到时只在框内显示入口，点击后才填。
 - 填写：使用原生 setter（`HTMLInputElement.prototype.value` 的 setter）赋值并派发 `input`、`change`；**不修改任何网页元素样式，不弹提示**。
+
 
 ### 6.4 修改主密码
 begin（服务端备份 pre_change）→ 客户端解密全部 items/history/groups/never_save → 生成新 VK、新 salt、新 RK → 重新加密 → commit（单事务替换，`vault_version+1`，吊销其他令牌）→ 显示新恢复密钥。中途失败不提交。
@@ -289,9 +292,11 @@ bash scripts/gen_userscript.sh   # 必须在改过 userscript/ 或 shared/ 后�
 ```
 
 - 脚本安装地址：`http://127.0.0.1:8099/keydock.user.js`（由测试服务按 `KD_PUBLIC_URL` 渲染占位符）。
-- 页面：`/basic.html`（单账号）、`/multi.html`（多账号）、`/register.html`（双密码框，应不填）。
+- 页面（都在根路径，不在 `/forms/` 下）：`/basic.html`（单账号）、`/multi.html`（多账号）、`/register.html`（双密码框，应不填）、`/step.html`→`/step2.html`（分步登录）、`/frame.html`（同主域 iframe）、`/frame-cross.html`（跨主域 iframe，内嵌 `https://localhost:8443`）、`/spa.html`（单页应用）、`/submit-nav.html`→`/after-login.html`（提交后真实跳转，验证跨页保存提示）。
+- 测试服务同时监听 IPv4 与 IPv6（`0.0.0.0` + `::`）：`127.0.0.1`、`localhost`、WSL/局域网 IPv4 三种入口都能访问，跨主域 iframe 用例才能成立。
 - 注意：`127.0.0.1` 与 `localhost` 被浏览器视为安全上下文，验证「HTTP 站点只显示入口图标」必须改用非回环地址（如 `http://<WSL或NAS IP>:8099/basic.html`）。
 - 修改 `userscript/`、`app/web/shared/`、`app/web/js/vault.js` 后必须重跑 `gen_userscript.sh` 并重装脚本，否则浏览器里仍是旧代码。
+
 
 ## 15. 开发任务拆分
 
@@ -307,7 +312,7 @@ bash scripts/gen_userscript.sh   # 必须在改过 userscript/ 或 shared/ 后�
 | 4a | 后台：导入 | T17 | 25 分钟 |
 | 4b | 后台：设备、设置、备份、修改主密码 | 与 demo 一致 | 30 分钟 |
 | 5a | 脚本：纯 JS 加密后端、识别、保存提示、填写、选择列表 | T18–T20、T01b、T02b | 已完成编码与自测，见 `doc/tasks/stage5a_test_report.md` |
-| 5b | 脚本：分步、iframe、解锁图标、菜单 | T18 | 25 分钟 |
+| 5b | 脚本：分步、iframe、解锁图标、菜单、跨页保存提示、会话共享 | T18/T20 实测通过，见 `doc/tasks/stage5b_test_report.md` |
 | 6 | 脚本：本地缓存、离线队列、同步、离线解锁补传 | T21、T22 | 30 分钟 |
 | 7 | 打包、推送、DEPLOY.md、飞牛部署、九项验收 | v1.0.0 | 用户参与 |
 
@@ -331,3 +336,4 @@ bash scripts/gen_userscript.sh   # 必须在改过 userscript/ 或 shared/ 后�
 | 技术方案稿 | 2026-12-12 | 新增 14.1 用户测试约定：用户测试时一律不手动输入密码 |
 | 技术方案稿 | 2026-12-13 | 新增 3.1：脚本统一用纯 JS 加密后端（@noble，MIT），调整 §1/§2/§12/§14/§15 |
 | 技术方案稿 | 2026-12-13 | 阶段 5a 落地：vendor 束、crypto-pure、脚本主体、gen_userscript 拼接、测试页；新增 14.2 |
+| 技术方案稿 | 2026-12-13 | 阶段 5b 落地：会话共享（6.2）、分步登录与 iframe 判定、跨页保存提示（6.3）、未解锁小图标、菜单；测试页补充 step/frame/spa/submit-nav |

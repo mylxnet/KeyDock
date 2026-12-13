@@ -851,12 +851,39 @@
       if (typeof api.setToken === 'function') api.setToken('');
     }
 
+    // 导出库密钥原始字节：仅供油猴脚本把解锁状态暂存到本浏览器会话。
+    // 管理后台使用原生 Web Crypto，VK 是不可导出的 CryptoKey，返回空串表示不支持。
+    function exportVK() {
+      needUnlocked();
+      if (vk instanceof Uint8Array) return C.b64encode(vk);
+      if (typeof ArrayBuffer !== 'undefined' && vk instanceof ArrayBuffer) {
+        return C.b64encode(new Uint8Array(vk));
+      }
+      return '';
+    }
+
+    // 用暂存的库密钥恢复解锁状态；令牌由调用方通过 api.setToken 设置。
+    function resumeVK(encoded) {
+      var raw = null;
+      try { raw = C.b64decode(String(encoded || '')); } catch (e) { raw = null; }
+      if (raw && !(raw instanceof Uint8Array)) {
+        try { raw = new Uint8Array(raw); } catch (e) { raw = null; }
+      }
+      if (!raw || raw.length !== 32) throw kdError('BAD_SESSION', '本机会话数据无效');
+      vk = raw;
+      resetCache();
+      state = 'unlocked';
+      lastSyncAt = now();
+    }
+
     var vault = {
       probe: probe,
       init: init,
       unlock: unlock,
       recover: recover,
       lock: lock,
+      exportVK: exportVK,
+      resumeVK: resumeVK,
       sync: sync,
       items: function () { needUnlocked(); return activeItems().map(publicItem); },
       deleted: function () {

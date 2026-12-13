@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyDock 测试 · 分步登录（第二步：密码）</title>
+<style>
+  body{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:40px}
+  .card{max-width:380px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px}
+  h1{font-size:18px;margin:0 0 16px}
+  label{display:block;font-size:13px;color:#475569;margin:12px 0 4px}
+  input{box-sizing:border-box;width:100%;padding:9px 10px;border:1px solid #94a3b8;border-radius:6px;font:inherit}
+  button{width:100%;margin-top:18px;padding:10px;border:1px solid #0f766e;border-radius:6px;background:#0f766e;color:#fff;font:inherit;cursor:pointer}
+  #out{margin-top:12px;font-size:13px;color:#0f766e;min-height:20px}
+  .tip{margin:18px 0 0;font-size:12px;color:#64748b}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>分步登录 · 第二步</h1>
+  <form id="step2" method="post" action="/forms/step2.html">
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <button type="submit">登录</button>
+  </form>
+  <div id="out"></div>
+  <p class="tip">本页只有密码框。用户名应来自第一步，保存提示中的用户名不能为空。</p>
+</div>
+<script>
+  document.getElementById('step2').addEventListener('submit', function (e) {
+    e.preventDefault();
+    document.getElementById('out').textContent = '已提交（仅测试）：密码长度 ' +
+      (document.getElementById('password').value || '').length;
+  });
+</script>
+</body>
+</html>

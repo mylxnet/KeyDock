@@ -7,3 +7,4 @@ require('./test_crypto_pure.js');
 require('./psl.test.js');
 require('./api.test.js');
 require('./test_csv.js');
+require('./test_session.js');

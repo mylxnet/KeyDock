@@ -69,10 +69,20 @@ function handle(req, res) {
   res.end(fs.readFileSync(file));
 }
 
-http.createServer(handle).listen(8099, '0.0.0.0', () => {
-  console.log('HTTP  http://127.0.0.1:8099/');
-});
+// 同时监听 IPv4 与 IPv6：127.0.0.1、localhost(::1) 与 WSL/NAS 的局域网 IPv4 都可访问。
+function listenBoth(factory, port) {
+  const v4 = factory();
+  v4.listen({ port, host: '0.0.0.0' });
+  // IPv6 只监听 ::，避免与 IPv4 重复绑定；失败不影响 IPv4 用例。
+  const v6 = factory();
+  v6.on('error', () => { /* 环境不支持 IPv6 时忽略 */ });
+  v6.listen({ port, host: '::', ipv6Only: true });
+}
+
+listenBoth(() => http.createServer(handle), 8099);
+console.log('HTTP  http://127.0.0.1:8099/');
+
 const { key, cert } = ensureCert();
-https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handle).listen(8443, '0.0.0.0', () => {
-  console.log('HTTPS https://127.0.0.1:8443/');
-});
+const tlsOptions = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+listenBoth(() => https.createServer(tlsOptions, handle), 8443);
+console.log('HTTPS https://127.0.0.1:8443/');
