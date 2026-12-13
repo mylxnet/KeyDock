@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 项目状态 / 交接
 
-> 更新：2026-12-14 00:40 · by Mr lin · 维护者：AWS Quick（总负责与验收）
+> 更新：2026-12-14 01:02 · by Mr lin · 维护者：AWS Quick（总负责与验收）
 
 ## 当前版本
 
@@ -28,6 +28,8 @@
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | 本轮改动，待提交 |
 
 各阶段验收结论：`doc/tasks/stageN_acceptance.md`；状态流水：`doc/tasks/STATUS.md`。
+
+文档现状（2026-12-14 补齐）：根目录 `README.md`（面向使用者）、`CHANGELOG.md`（v1.0.0 未发布条目）、`doc/DEPLOY.md`（飞牛/Docker 部署与排障）已建立；`doc/DESIGN.md`、`doc/PROJECT.md`、本文件随阶段同步更新。
 
 ## 踩过的坑
 
@@ -80,7 +82,7 @@
 ## 待办（按优先级）
 
 1. **验收阶段 5a/5b/6**：真实 NAS 或本地初始化的库上复跑 T18–T22；脚本层面 T20 的更新/永不保存/跨页提示已在 5b 补测通过，T21/T22 见 `doc/tasks/stage6_test_report.md`。
-2. 阶段 7：打包；NAS 地址换占位符（13 个文件）并重写历史（先备份仓库）；确认提交邮箱；推送 GitHub；补 README/CHANGELOG/DEPLOY；飞牛部署（查 fnOS 证书路径、`ss -tlnp | grep :10086`、放行端口）；九项验收。
+2. 阶段 7：打包；NAS 地址换占位符（13 个文件）并重写历史（先备份仓库）；确认提交邮箱；推送 GitHub；飞牛部署（查 fnOS 证书路径、`ss -tlnp | grep :10086`、放行端口）；九项验收。
 3. 清理旧镜像：只保留最近 2–3 个 `keydock:dev-stage*`。
 4. 项目推送后：在 GitHub 删除或缩短 `gh` 使用的细粒度令牌（有效期至 2027-10，存于 WSL `/root/.config/gh/hosts.yml`）。
 
