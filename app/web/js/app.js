@@ -1409,8 +1409,11 @@
       '<div class="log" id="clg"></div></div></div>' +
       '<div class="sec"><h3>关于</h3><div class="grid2">' +
       '<label>版本</label><span>v' + esc(statusInfo.version || '…') + ' by Mr lin</span>' +
-      '<label>油猴脚本</label><span><a class="lnk" href="/keydock.user.js">' +
-      esc(root.location.origin + '/keydock.user.js') + '</a></span>' +
+      '<label>油猴脚本</label><div class="about-install">' +
+      '<a class="btn pri" href="/keydock.user.js" target="_blank" rel="noopener">安装油猴脚本</a>' +
+      '<span class="mono note">' + esc(root.location.origin + '/keydock.user.js') + '</span>' +
+      '<div class="note">需先安装篡改猴（Tampermonkey）。打开后进入安装页，点「安装」即可；脚本已内置在本服务，地址与版本自动使用当前部署值。</div>' +
+      '</div>' +
       '<label>数据目录</label><span class="mono">/kd/data/keydock.db</span>' +
       '</div></div></div>';
 

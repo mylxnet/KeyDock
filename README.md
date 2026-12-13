@@ -95,7 +95,7 @@
 2. 用 compose 启动容器：`KD_PUBLIC_URL` 必填，端口默认 `10086`，挂载 `/kd`（读写）与 `/certs`（只读）。
 3. 浏览器打开 `https://<你的NAS域名>:10086`，设置主密码并离线保存恢复密钥。
 4. 在「导入」页导入 Edge 导出的 CSV，导入后删除本地 CSV。
-5. 每台电脑装 Tampermonkey，打开 `https://<你的NAS域名>:10086/keydock.user.js` 安装脚本。
+5. 每台电脑装 Tampermonkey，打开 `https://<你的NAS域名>:10086/keydock.user.js` 安装脚本（也可在后台「设置 → 关于」点「安装油猴脚本」）。
 6. 打开任意网站，首次填写时输入主密码解锁。
 
 ## 从源码构建
