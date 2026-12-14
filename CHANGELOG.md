@@ -29,6 +29,11 @@
 - 双监听实测：`http://127.0.0.1:18087/api/v1/status` 返回 `lan.enabled=true, ttlHours=2160`；内网首页输出 `crypto-pure.js`、公网首页仍为 `crypto.js`；内网版元数据为 `@include` 私网正则、公网版为 `@match *://*/*` + `@exclude` 私网正则
 - 纯 JS 后端在无 `crypto.subtle` 的环境下可导出 `KDCrypto` 并派生出 32 字节 AuthKey
 
+### 发布
+
+- 2026-12-15 构建并推送镜像 `v1.1.0` 与 `latest` 到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`（digest `sha256:bf88bcf4…`，amd64，单 manifest）
+- 油猴脚本模板 175,710 字节（服务端注入后公网版 175,868 字节）；`dist/` 重新生成 `keydock.local.user.js`（公网版）与 `keydock.lan.local.user.js`（内网版）两份 1.1.0 独立版
+
 ## v1.0.3（2026-12-15）
 
 同一浏览器内主密码只需输一次：其他标签页自动复用解锁状态。
