@@ -19,6 +19,11 @@
 - 离线会话：新标签页以 `tokenLen=0` 的会话恢复为已解锁、按离线处理
 - 坏令牌：本页令牌被丢弃、`kd.session` 保留、另一标签页不受影响
 
+### 发布
+
+- 2026-12-15 构建并推送镜像 `v1.0.3` 与 `latest` 到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`（digest `sha256:12973b6f…`，amd64，单 manifest）
+- 油猴脚本打包副本 173,599 字节；`dist/keydock.local.user.js` 重新生成为 1.0.3 独立版
+
 ## v1.0.2（2026-12-15）
 
 登录表单识别放宽、弹窗登录可用，填写与解锁不再等远端同步。
