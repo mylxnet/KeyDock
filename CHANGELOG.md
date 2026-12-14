@@ -1,7 +1,33 @@
 # 更新日志
 
-版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.0.1 by Mr lin`）。
+版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.1.0 by Mr lin`）。
 每个版本按「新增 / 优化 / 修复 / 调整」分类，条目后括号内为对应提交。
+
+## v1.1.0（2026-12-15）
+
+局域网免密模式：家里按内网 IP 打开网页，首次输一次主密码后长期免输。
+
+### 新增
+
+- 内网 http 通道：`KD_LAN_LISTEN` 非空时同一进程多开一个 HTTP 监听，与 HTTPS 共用一份数据；只放行 RFC1918 私网与回环来源，其余来源 403，来源判定只取 `RemoteAddr`（不信任 `X-Forwarded-For`）
+- 内网版油猴脚本 `/keydock.lan.user.js`：`@include` 私网段、独立存储键 `kd.lan.session`、跳过 `/status`、会话不过期、http 页面也自动填写；公网版新增写死的 `@exclude` 私网段，两份脚本互不覆盖
+- 令牌有效期按来源分流：私网来源 90 天（`KD_LAN_TTL`）、公网来源仍 7 天，两者都是剩余不足 24 小时自动续签
+- 内网会话吊销：设置页「吊销内网会话」把 settings 键 `lan_epoch` +1，内网版脚本启动比对不一致即丢弃本地会话、重新要一次主密码（`GET /api/v1/lan/epoch`、`POST /api/v1/lan/revoke`）
+- 内网 http 后台：内网监听下把后台的 `/shared/crypto.js` 换成 `/shared/crypto-pure.js`（noble 束 + 纯 JS 后端，与原生后端逐字节一致），http 页面也能登录、管理密码库
+- 设置页脚本区拆「公网版 / 内网版」两项，按当前来源显示可下载状态；新增内网域名输入（存 settings 键 `lan_match_domains`，与环境变量 `KD_LAN_MATCH` 合并后写进内网版 `@include`）；经内网 http 打开时顶栏显示「内网免密模式」
+
+### 调整
+
+- `/api/v1/status` 增加 `lan` 字段（启用状态、当前代次、内网地址、令牌有效期小时数）
+- `userscript.Render` 改为按形态渲染（名称、命名空间、下载文件名、匹配规则、内网标志），同一份模板产出两份脚本
+- `gen_userscript.sh` 额外产出 `app/internal/userscript/embed/crypto-pure.js`（纯 JS 加密后端副本），缺少该文件时服务拒绝启动
+
+### 验证
+
+- Go 测试：`go test ./...` 全绿，新增 `internal/lan`（来源判定、403 护栏、地址探测）、`config` 的 4 个 `KD_LAN_*` 用例、`api` 的内网下载护栏 / epoch 吊销 / 令牌分流 / 内网首页加密后端替换
+- 前端与脚本测试：`node --test test/`（74 项）、`node --test test_codebuddy/js/`（104 项，2 项跳过）
+- 双监听实测：`http://127.0.0.1:18087/api/v1/status` 返回 `lan.enabled=true, ttlHours=2160`；内网首页输出 `crypto-pure.js`、公网首页仍为 `crypto.js`；内网版元数据为 `@include` 私网正则、公网版为 `@match *://*/*` + `@exclude` 私网正则
+- 纯 JS 后端在无 `crypto.subtle` 的环境下可导出 `KDCrypto` 并派生出 32 字节 AuthKey
 
 ## v1.0.3（2026-12-15）
 

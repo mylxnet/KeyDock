@@ -7,17 +7,47 @@ import (
 )
 
 func TestRender(t *testing.T) {
-	tmpl := []byte("url=__KD_PUBLIC_URL__ host=__KD_HOST__ ver=__KD_VERSION__")
-	out := string(Render(tmpl, "https://nas.example.com:10086", "1.2.3"))
-	want := "url=https://nas.example.com:10086 host=nas.example.com ver=1.2.3"
+	tmpl := []byte("url=__KD_PUBLIC_URL__ host=__KD_HOST__ ver=__KD_VERSION__ " +
+		"name=__KD_NAME__ ns=__KD_NS__ file=__KD_FILE__ lan=__KD_LAN_MODE__\n// __KD_META_MATCH__")
+	out := string(Render(tmpl, Params{BaseURL: "https://nas.example.com:10086", Version: "1.2.3"}))
+	want := "url=https://nas.example.com:10086 host=nas.example.com ver=1.2.3 " +
+		"name=密钥坞 KeyDock ns=keydock file=keydock lan=false\n" +
+		"// @match        *://*/*\n// @exclude      " + privateURLRegex
 	if out != want {
 		t.Fatalf("Render = %q, want %q", out, want)
 	}
 }
 
+// TestRenderLAN 校验内网版元数据：私网段 @include、额外域名、独立名称与存储文件。
+func TestRenderLAN(t *testing.T) {
+	tmpl := []byte("url=__KD_PUBLIC_URL__ host=__KD_HOST__ ver=__KD_VERSION__ " +
+		"name=__KD_NAME__ ns=__KD_NS__ file=__KD_FILE__ lan=__KD_LAN_MODE__\n// __KD_META_MATCH__")
+	out := string(Render(tmpl, Params{
+		BaseURL: "http://192.168.1.10:10086",
+		Version: "1.1.0",
+		LAN:     true,
+		Match:   []string{"nas.lan", "https://kd.lan:8443/"},
+	}))
+
+	for _, want := range []string{
+		"url=http://192.168.1.10:10086 host=192.168.1.10 ver=1.1.0",
+		"name=密钥坞 KeyDock 内网版 ns=keydock.lan file=keydock.lan lan=true",
+		"// @include      " + privateURLRegex,
+		"// @include      http://nas.lan/*",
+		"// @include      https://kd.lan:8443/*",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("内网版渲染缺少内容 %q，实际:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "@match        *://*/*") {
+		t.Fatal("内网版不应包含公网版的 *://*/* 匹配")
+	}
+}
+
 func TestRenderInvalidURL(t *testing.T) {
 	tmpl := []byte("host=__KD_HOST__")
-	out := string(Render(tmpl, "not a url", "0"))
+	out := string(Render(tmpl, Params{BaseURL: "not a url", Version: "0"}))
 	if out != "host=not a url" {
 		t.Fatalf("非法 URL 时应回退原值，实际 %q", out)
 	}
@@ -35,7 +65,11 @@ func TestRawEmbedded(t *testing.T) {
 		t.Fatalf("打包脚本首行应为生成注释，实际: %q", firstLine(raw))
 	}
 
-	for _, ph := range []string{VersionPlaceholder, PublicURLPlaceholder, HostPlaceholder} {
+	for _, ph := range []string{
+		VersionPlaceholder, PublicURLPlaceholder, HostPlaceholder,
+		NamePlaceholder, NamespacePlaceholder, FilePlaceholder,
+		MetaMatchPlaceholder, LanModePlaceholder,
+	} {
 		if !bytes.Contains(raw, []byte(ph)) {
 			t.Fatalf("打包脚本应保留占位符 %s", ph)
 		}
@@ -45,7 +79,7 @@ func TestRawEmbedded(t *testing.T) {
 	for _, want := range []string{
 		"// ==UserScript==",
 		"// ==/UserScript==",
-		"// @name         密钥坞 KeyDock",
+		"// @name         __KD_NAME__",
 		"// ==== 来源：userscript/vendor/noble/noble.bundle.js ====",
 		"// ==== 来源：userscript/crypto-pure.js ====",
 		"// ==== 来源：app/web/shared/api.js ====",

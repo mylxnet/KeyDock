@@ -149,6 +149,9 @@ td.ops .btn { margin-left: 4px; }
 .about-install .note { flex-basis: 100%; line-height: 1.6; }
 .about-install .note.mono { flex-basis: auto; }
 .about-install a.btn { text-decoration: none; }
+.about-install a.btn.dis { opacity: .45; pointer-events: none; }
+.lanbadge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; background: var(--k-acc-bg); color: var(--k-acc); border: 1px solid var(--k-acc); }
 .warnbox { background: var(--k-warn-bg); color: var(--k-warn); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
 .errbox { background: var(--k-danger-bg); color: var(--k-danger); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
 .okbox { background: var(--k-acc-bg); color: var(--k-acc); border-radius: 6px; padding: 8px 12px; font-size: 13px; }

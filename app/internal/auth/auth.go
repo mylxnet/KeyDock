@@ -117,7 +117,16 @@ func hashToken(token string) []byte {
 
 // Issue 签发新令牌：32 字节随机，客户端得到 Base64URL（无填充），库中存 SHA-256。
 func (s *Service) Issue(deviceID string) (token string, expiresAt int64, err error) {
-	token, hash, expiresAt, err := s.newToken()
+	return s.IssueWithTTL(deviceID, s.cfg.TokenTTL)
+}
+
+// IssueWithTTL 按指定有效期签发令牌；ttl ≤ 0 时回退到默认有效期。
+// 内网来源使用更长的 KD_LAN_TTL（DESIGN 17.2），公网来源仍用 KD_TOKEN_TTL。
+func (s *Service) IssueWithTTL(deviceID string, ttl time.Duration) (token string, expiresAt int64, err error) {
+	if ttl <= 0 {
+		ttl = s.cfg.TokenTTL
+	}
+	token, hash, expiresAt, err := s.newToken(ttl)
 	if err != nil {
 		return "", 0, err
 	}
@@ -135,13 +144,13 @@ func (s *Service) Issue(deviceID string) (token string, expiresAt int64, err err
 }
 
 // newToken 生成令牌原文、哈希与过期时间。
-func (s *Service) newToken() (token string, hash []byte, expiresAt int64, err error) {
+func (s *Service) newToken(ttl time.Duration) (token string, hash []byte, expiresAt int64, err error) {
 	buf := make([]byte, 32)
 	if _, err := io.ReadFull(s.cfg.Rand, buf); err != nil {
 		return "", nil, 0, fmt.Errorf("auth: 生成令牌失败: %w", err)
 	}
 	token = base64.RawURLEncoding.EncodeToString(buf)
-	expiresAt = s.cfg.Now().Add(s.cfg.TokenTTL).UnixMilli()
+	expiresAt = s.cfg.Now().Add(ttl).UnixMilli()
 	return token, hashToken(token), expiresAt, nil
 }
 
@@ -179,6 +188,11 @@ func (s *Service) Verify(token string, ip string) (deviceID string, err error) {
 
 // Refresh 用旧令牌换新令牌；旧令牌立即作废。
 func (s *Service) Refresh(token string) (newToken string, expiresAt int64, err error) {
+	return s.RefreshWithTTL(token, s.cfg.TokenTTL)
+}
+
+// RefreshWithTTL 用旧令牌换新令牌，按指定有效期签发；旧令牌立即作废。
+func (s *Service) RefreshWithTTL(token string, ttl time.Duration) (newToken string, expiresAt int64, err error) {
 	if token == "" {
 		return "", 0, ErrUnauthorized
 	}
@@ -196,7 +210,7 @@ func (s *Service) Refresh(token string) (newToken string, expiresAt int64, err e
 	if err := s.st.DeleteSession(oldHash); err != nil {
 		return "", 0, err
 	}
-	return s.Issue(sess.DeviceID)
+	return s.IssueWithTTL(sess.DeviceID, ttl)
 }
 
 // Revoke 吊销令牌；令牌不存在不报错。
@@ -316,7 +330,7 @@ func (s *Service) recordSuccess(ip string) {
 // Init 在单事务内写入 vault、设备、解锁记录并签发令牌（用于 /init）。
 func (s *Service) Init(v *store.Vault, d store.Device, ip string) (token string, expiresAt int64, err error) {
 	now := s.cfg.Now().UnixMilli()
-	token, hash, expiresAt, err := s.newToken()
+	token, hash, expiresAt, err := s.newToken(s.cfg.TokenTTL)
 	if err != nil {
 		return "", 0, err
 	}
@@ -338,7 +352,7 @@ func (s *Service) Init(v *store.Vault, d store.Device, ip string) (token string,
 // Recover 在单事务内替换 vault、吊销全部令牌并为本设备签发新令牌（用于 /recover）。
 func (s *Service) Recover(v *store.Vault, d store.Device, ip string) (token string, expiresAt int64, err error) {
 	now := s.cfg.Now().UnixMilli()
-	token, hash, expiresAt, err := s.newToken()
+	token, hash, expiresAt, err := s.newToken(s.cfg.TokenTTL)
 	if err != nil {
 		return "", 0, err
 	}
@@ -357,7 +371,7 @@ func (s *Service) Recover(v *store.Vault, d store.Device, ip string) (token stri
 // Rekey 在单事务内替换 vault、全部密文、吊销旧令牌并签发新令牌（用于 /rekey/commit）。
 func (s *Service) Rekey(v *store.Vault, ch store.RekeyChanges, deviceID string) (token string, expiresAt int64, err error) {
 	now := s.cfg.Now().UnixMilli()
-	token, hash, expiresAt, err := s.newToken()
+	token, hash, expiresAt, err := s.newToken(s.cfg.TokenTTL)
 	if err != nil {
 		return "", 0, err
 	}

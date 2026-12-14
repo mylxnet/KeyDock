@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 部署手册
 
-> 版本：v1.0.2（开发中） · by Mr lin
+> 版本：v1.1.0（开发中） · by Mr lin
 > 适用：飞牛 fnOS（x86_64）或任何支持 Docker 的 Linux；镜像为 `linux/amd64` 单二进制，基于 `scratch`，以 UID 10001 非 root 运行。
 
 部署目标是：一个 HTTPS 服务（默认端口 10086），管理后台与脚本分发都由它提供；数据只存在挂载目录里，容器可随时重建。
@@ -61,7 +61,11 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 | `KD_PUBLIC_URL` | 开发期示例域名 | 对外访问地址（含 scheme 与端口），脚本注入与 `@connect` 用它；**部署时必须显式设置** |
 | `KD_LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARN` / `ERROR`，非法值拒绝启动 |
 | `KD_CERT_CHECK` | `6h` | 证书检查间隔，必须大于 0 |
-| `KD_TOKEN_TTL` | `168h` | 令牌有效期，必须不小于 `1m` |
+| `KD_TOKEN_TTL` | `168h` | 公网来源令牌有效期，必须不小于 `1m` |
+| `KD_LAN_LISTEN` | 不设置 | 内网 http 监听地址（如 `:10086`）；为空表示不启用内网免密通道 |
+| `KD_LAN_TTL` | `2160h` | 内网来源令牌有效期（90 天），必须不小于 `1m` |
+| `KD_LAN_DOWNLOAD_ONLY_PRIVATE` | `1` | 内网版脚本是否只允许私网来源下载；只接受空、`0`、`1` |
+| `KD_LAN_MATCH` | 不设置 | 额外内网域名（逗号分隔），写进内网版脚本的 `@match` |
 | `KD_TEST_PAGES` | 不设置 | 只接受空、`0`、`1`；`1` 时挂载 `/test/*`，**正式部署保持关闭** |
 | `TZ` | `Asia/Shanghai` | 时区，影响日志与备份调度时间 |
 
@@ -72,7 +76,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 ```yaml
 services:
   keydock:
-    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.2   # 自建镜像可改为 keydock:v1.0.2
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0   # 自建镜像可改为 keydock:v1.1.0
     container_name: keydock
     platform: linux/amd64
     restart: unless-stopped
@@ -84,6 +88,8 @@ services:
       KD_CERT: /certs/fullchain.pem
       KD_KEY: /certs/privkey.pem
       KD_LOG_LEVEL: INFO
+      # 内网免密通道：同一容器多开一个 HTTP 监听；不用时整行删掉即可
+      KD_LAN_LISTEN: ":10086"
     ports:
       - "10086:10086"
     volumes:
@@ -96,21 +102,25 @@ docker compose up -d
 docker compose logs -f keydock
 ```
 
+注意：内网通道与 HTTPS 共用同一个容器端口（HTTPS 在 TCP 层由 TLS 握手区分，HTTP 直接走明文），因此只需映射 `10086:10086`；若把 `KD_LAN_LISTEN` 写成 `:10087`，需要额外增加一条 `-p 10087:10087`。
+
 不使用 compose 时等价命令：
 
 ```bash
 docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
   -e TZ=Asia/Shanghai -e KD_ROOT=/kd -e KD_PUBLIC_URL="https://<你的NAS域名>:10086" \
+  -e KD_LAN_LISTEN=":10086" \
   -p 10086:10086 \
   -v /vol1/1000/docker/keydock:/kd \
   -v /vol1/1000/docker/keydock-certs:/certs:ro \
-  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.2
+  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0
 ```
 
 启动成功的日志形如：
 
 ```
-密钥坞启动: version=1.0.2 listen=:10086 root=/kd
+密钥坞启动: version=1.1.0 listen=:10086 root=/kd
+内网通道已启用: listen=:10086 url=http://192.168.1.10:10086 ttl=2160h0m0s
 油猴脚本已打包: <字节数>
 ```
 
@@ -118,7 +128,10 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
 
 ```bash
 curl -k https://<你的NAS域名>:10086/api/v1/status
-# 期望：{"inited":false,...}，初始化后 inited 变 true
+# 期望：{"inited":false,...,"lan":{"enabled":true,...}}，初始化后 inited 变 true
+
+curl http://192.168.1.10:10086/api/v1/status        # 内网 http 通道
+curl http://192.168.1.10:10086/keydock.lan.user.js  # 内网版脚本（公网来源会 403）
 ```
 
 ## 6. 首次初始化
@@ -139,6 +152,15 @@ curl -k https://<你的NAS域名>:10086/api/v1/status
 4. 升级脚本：服务端脚本内容带版本号，`VERSION` 升版并重新构建部署后，脚本管理器会通过 `/keydock.meta.js` 提示更新，覆盖安装即可。
 
 脚本的接口地址与 `@connect` 域名由服务端按 `KD_PUBLIC_URL` 注入，因此改域名后需要重新安装一次脚本。
+
+### 内网版脚本（v1.1.0，可选）
+
+1. 容器设置了 `KD_LAN_LISTEN` 后，在**内网**打开 `http://<NAS的局域网IP>:10086`，顶栏会显示「内网免密模式」。
+2. 进入「设置 → 油猴脚本」，点「安装内网版」；地址形如 `http://192.168.1.10:10086/keydock.lan.user.js`。
+3. 内网版首次使用仍需输入一次主密码，之后令牌 90 天并自动续签，刷新、重开浏览器、重启 NAS 都不用再输。
+4. 内网版与公网版可以同时安装：内网版只匹配私网地址，公网版 `@exclude` 私网地址，两者会话分开存储。
+5. 想立刻让所有内网设备重新输主密码：设置页点「吊销内网会话」。
+6. 只在可信网络启用：内网走 HTTP 明文，同网段可抓包；访客 Wi-Fi 环境请清空 `KD_LAN_LISTEN` 停用内网通道。
 
 ## 8. 升级与回滚
 
@@ -238,4 +260,4 @@ docker compose down            # 停止并删除容器
 
 ---
 
-v1.0.2 by Mr lin
+v1.1.0 by Mr lin

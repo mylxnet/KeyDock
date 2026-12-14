@@ -69,10 +69,27 @@ awk -v marker="$MARKER" -v bundle="$BUNDLE" '
 ' "$TPL" > "$DST.tmp"
 
 # 占位符必须保留，否则服务端注入会失效。
-for ph in __KD_VERSION__ __KD_PUBLIC_URL__ __KD_HOST__; do
+for ph in __KD_VERSION__ __KD_PUBLIC_URL__ __KD_HOST__ __KD_NAME__ __KD_NS__ __KD_FILE__ __KD_META_MATCH__ __KD_LAN_MODE__; do
   grep -q "$ph" "$DST.tmp" || { echo "错误：生成结果缺少占位符 $ph" >&2; rm -f "$DST.tmp"; exit 1; }
 done
 
 mv "$DST.tmp" "$DST"
 chmod 0644 "$DST"
+
+# 纯 JS 加密后端副本：内网 HTTP 页面的管理后台没有 crypto.subtle，
+# 由服务端以 /shared/crypto-pure.js 提供给后台页面使用（内容与脚本内拼接一致）。
+PURE_DST="$DST_DIR/crypto-pure.js"
+{
+  echo "$MARKER"
+  echo "// ==== 来源：userscript/vendor/noble/noble.bundle.js ===="
+  cat "$ROOT/userscript/vendor/noble/noble.bundle.js"
+  echo
+  echo "// ==== 来源：userscript/crypto-pure.js ===="
+  cat "$ROOT/userscript/crypto-pure.js"
+  echo
+} > "$PURE_DST.tmp"
+mv "$PURE_DST.tmp" "$PURE_DST"
+chmod 0644 "$PURE_DST"
+
 echo "已生成 $DST（版本 $VERSION，$(wc -c < "$DST") 字节）"
+echo "已生成 $PURE_DST（$(wc -c < "$PURE_DST") 字节）"

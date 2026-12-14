@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"keydock/internal/auth"
 	"keydock/internal/backup"
+	"keydock/internal/lan"
 	"keydock/internal/logx"
 	"keydock/internal/store"
 )
@@ -31,13 +33,35 @@ type Deps struct {
 	Store     *store.Store
 	Now       func() time.Time       // 可注入时钟
 	Web       fs.FS                  // 后台静态文件（生产为 embed，测试可传 fstest.MapFS）
-	UserJS    func() ([]byte, error) // 生成油猴脚本内容
+	UserJS    func() ([]byte, error) // 生成油猴脚本内容（公网版）
 	TestPages bool                   // 是否提供 /test/* 测试页（KD_TEST_PAGES=1）
 	TestFS    fs.FS                  // 测试页文件系统（仅 TestPages 为真时使用）
 	Auth      *auth.Service          // 认证服务；nil 时按 Store+Now 自动创建
 	Logger    *logx.Logger           // 可选：API 访问日志（不含请求体与敏感头）
 	Root      string                 // KD_ROOT，用于 rekey 的 pre_change 备份目录
 	Backup    *backup.Service        // 备份服务；nil 时按 Store+Root+Now 自动创建
+
+	// 内网免密通道（DESIGN 第 17 节）。
+	Lan       LanConfig                        // 内网通道参数；Enabled 为假时相关路由返回 404
+	LanUserJS func(baseURL string) ([]byte, error) // 按内网地址生成内网版脚本
+	PureJS    []byte                           // 纯 JS 加密后端（内网 HTTP 后台使用）
+}
+
+// LanConfig 描述内网免密通道的对外行为。
+type LanConfig struct {
+	Enabled             bool          // 是否启用内网 http 监听
+	TTL                 time.Duration // 私网来源令牌有效期（KD_LAN_TTL）
+	DownloadOnlyPrivate bool          // 内网版脚本是否仅限私网来源下载
+	BaseURL             string        // 探测到的内网访问地址，如 http://192.168.1.10:10086
+	Port                string        // 内网监听端口，用于拼出当前来源的内网地址
+}
+
+// tokenTTLFor 按请求来源返回应签发的令牌有效期：私网来源用内网 TTL，其余用默认 TTL。
+func (h *handler) tokenTTLFor(r *http.Request) time.Duration {
+	if h.deps.Lan.Enabled && lan.SourceIsPrivate(r) {
+		return h.deps.Lan.TTL
+	}
+	return 0 // 0 表示使用 auth 服务默认有效期
 }
 
 // New 构造 HTTP 处理器。
@@ -88,6 +112,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.userJS(w, r)
 	case r.URL.Path == "/keydock.meta.js":
 		h.userMeta(w, r)
+	case r.URL.Path == "/keydock.lan.user.js":
+		h.lanUserJS(w, r, false)
+	case r.URL.Path == "/keydock.lan.meta.js":
+		h.lanUserJS(w, r, true)
+	case r.URL.Path == "/shared/crypto-pure.js":
+		h.pureCrypto(w, r)
 	case r.URL.Path == "/test-assist.js":
 		h.testAssist(w, r)
 	case strings.HasPrefix(r.URL.Path, "/shared/"):
@@ -148,8 +178,36 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 		"version":    h.deps.Version,
 		"serverTime": h.deps.Now().UnixMilli(),
 		"sess":       sess,
+		"lan":        h.lanStatus(r),
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// lanStatus 返回内网通道的对外信息：设置页据此展示下载入口与吊销状态，
+// 内网版脚本用其中的 epoch 判断会话是否已被吊销。
+func (h *handler) lanStatus(r *http.Request) map[string]any {
+	info := map[string]any{
+		"enabled": h.deps.Lan.Enabled,
+		"epoch":   h.lanEpoch(),
+	}
+	if !h.deps.Lan.Enabled {
+		return info
+	}
+	info["private"] = lan.SourceIsPrivate(r)
+	info["ttlHours"] = int(h.deps.Lan.TTL / time.Hour)
+	// 只有私网来源才能确定内网地址：容器内的网卡枚举通常拿到的是容器地址，
+	// 拿去展示会误导，所以公网来源不猜地址，由前端提示改用内网 IP 打开。
+	if lan.SourceIsPrivate(r) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		if h.deps.Lan.Port != "" {
+			host = net.JoinHostPort(host, h.deps.Lan.Port)
+		}
+		info["url"] = "http://" + host
+	}
+	return info
 }
 
 func (h *handler) index(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +223,13 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "读取首页失败")
 		return
+	}
+	// 内网通道是 HTTP：该页面下浏览器不提供 crypto.subtle，
+	// 把后台的加密后端换成纯 JS 版，页面其余结构完全不变。
+	if r.TLS == nil {
+		data = bytes.Replace(data,
+			[]byte(`<script src="/shared/crypto.js"></script>`),
+			[]byte(`<script src="/shared/crypto-pure.js"></script>`), 1)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

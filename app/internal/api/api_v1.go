@@ -86,6 +86,14 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 		h.recover(w, r)
 	case "/token/refresh":
 		h.refresh(w, r)
+	case "/lan/epoch":
+		h.lanEpochInfo(w, r)
+	case "/lan/revoke":
+		h.lanRevoke(w, r)
+	case "/lan":
+		h.lanInfo(w, r)
+	case "/lan/match":
+		h.lanMatchSave(w, r)
 	case "/logout":
 		h.logout(w, r)
 	case "/sessions/revoke-all":
@@ -378,7 +386,8 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "更新设备失败")
 		return
 	}
-	token, expiresAt, err := h.deps.Auth.Issue(deviceID)
+	// 令牌有效期按来源分流：内网来源用 KD_LAN_TTL，公网来源用 KD_TOKEN_TTL。
+	token, expiresAt, err := h.deps.Auth.IssueWithTTL(deviceID, h.tokenTTLFor(r))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "签发令牌失败")
 		return
@@ -536,7 +545,7 @@ func (h *handler) refresh(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.authenticate(w, r); !ok {
 		return
 	}
-	token, expiresAt, err := h.deps.Auth.Refresh(bearerToken(r))
+	token, expiresAt, err := h.deps.Auth.RefreshWithTTL(bearerToken(r), h.tokenTTLFor(r))
 	if errors.Is(err, auth.ErrUnauthorized) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未授权")
 		return

@@ -1,17 +1,17 @@
 // ==UserScript==
-// @name         密钥坞 KeyDock
-// @namespace    keydock
+// @name         __KD_NAME__
+// @namespace    __KD_NS__
 // @version      __KD_VERSION__
 // @description  在网页登录时用密钥坞密码库填写账号密码；数据端到端加密，解锁与解密只在本机进行，不自动提交
 // @author       Mr lin
-// @match        *://*/*
+// __KD_META_MATCH__
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
 // @connect      __KD_HOST__
-// @downloadURL  __KD_PUBLIC_URL__/keydock.user.js
-// @updateURL    __KD_PUBLIC_URL__/keydock.meta.js
+// @downloadURL  __KD_PUBLIC_URL__/__KD_FILE__.user.js
+// @updateURL    __KD_PUBLIC_URL__/__KD_FILE__.meta.js
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -22,9 +22,13 @@
 
   var API_BASE = '__KD_PUBLIC_URL__';
   var VERSION = '__KD_VERSION__';
+  // 内网版（DESIGN 17.3）：@include 私网段、会话不过期、http 页面也自动填。
+  // 值由服务端按下载请求注入 true / false。
+  var LAN_MODE = __KD_LAN_MODE__;
   var DEVICE_KEY = 'keydock.device';
   // 本浏览器会话内共享的解锁状态（VK + 令牌）；浏览器关闭后由 kd_sess 判定作废。
-  var SESSION_KEY = 'kd.session';
+  // 内网版用独立存储键，避免同一浏览器上两份脚本互相覆盖会话。
+  var SESSION_KEY = LAN_MODE ? 'kd.lan.session' : 'kd.session';
   // 待保存凭据：提交后 60 秒内跨页面有效（DESIGN 6.2）。
   var PENDING_KEY = 'kd.pending';
   // 分步登录第一步的用户名：5 分钟内有效（DESIGN 6.3）。
@@ -76,6 +80,8 @@
   }
 
   function isSecure() {
+    // 内网版放宽：只有私网 http 站点会命中它的 @include，效率优先，一律允许自动填。
+    if (LAN_MODE) return true;
     return window.isSecureContext === true;
   }
 
@@ -216,8 +222,32 @@
     });
   }
 
-  function ensureClients() {
-    if (vault) return;
+  // 内网版的吊销保险丝：服务端点「吊销内网会话」后 epoch +1，
+  // 脚本发现本地会话记录的 epoch 不一致就丢弃会话，重新要求输入一次主密码。
+  function lanEpoch() {
+    return new Promise(function (resolve) {
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url: API_BASE + '/api/v1/lan/epoch',
+          headers: {},
+          timeout: 3000,
+          anonymous: true,
+          responseType: 'text',
+          onload: function (res) {
+            var data = null;
+            try { data = JSON.parse(res.responseText || ''); } catch (e) { data = null; }
+            resolve(data && typeof data.epoch === 'number' ? data.epoch : null);
+          },
+          onerror: function () { resolve(null); },
+          ontimeout: function () { resolve(null); },
+          onabort: function () { resolve(null); }
+        });
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function ensureClients() {    if (vault) return;
     api = API.create({
       baseURL: API_BASE,
       deviceId: deviceId(),
@@ -275,9 +305,12 @@
     var vk = '';
     try { vk = vault.exportVK(); } catch (e) { vk = ''; }
     if (!vk) return;
+    var epoch = LAN_MODE ? await lanEpoch() : null;
     gmSet(SESSION_KEY, JSON.stringify({
-      v: 1, token: api.getToken(), vk: vk, at: Date.now()
+      v: 1, token: api.getToken(), vk: vk, at: Date.now(), e: epoch
     }));
+    // 内网版不做 kd_sess 校验：http 页面下 Secure cookie 本就存不住。
+    if (LAN_MODE) return;
     // 无令牌（离线解锁）时不必请求 status：等联网补登录后再下发 kd_sess。
     if (api.getToken()) await gmStatus();
   }
@@ -292,6 +325,12 @@
     try { hadCache = !!cache().readCache(); } catch (e) { hadCache = false; }
     // 离线会话（无令牌）且没有本地快照：无从恢复，按未解锁处理。
     if (!sess.token && !hadCache) return false;
+    // 内网版先核对吊销 epoch：服务端点过「吊销内网会话」就丢弃本地会话，
+    // 重新要求输入一次主密码。取不到（断网）时按本地会话继续，不误判。
+    if (LAN_MODE && sess.token) {
+      var ep = await lanEpoch();
+      if (ep !== null && sess.e !== ep) { clearSession(); return false; }
+    }
     try {
       api.setToken(sess.token);
       vault.resumeVK(sess.vk);
@@ -316,9 +355,11 @@
     }
 
     // 没有本地快照（首次或清过缓存）：只能先问服务端再拉一次。
-    var st = await gmStatus();
-    if (st === 'new') { clearSession(); return false; }
-    if (st === 'unknown') { markOffline(); return true; }
+    if (!LAN_MODE) {
+      var st = await gmStatus();
+      if (st === 'new') { clearSession(); return false; }
+      if (st === 'unknown') { markOffline(); return true; }
+    }
     try {
       await vault.sync();
       saveCacheSnapshot();
@@ -334,9 +375,12 @@
   // 后台校验会话并同步：失败只影响数据新鲜度，不影响本次填写。
   async function verifyAndSync() {
     try {
-      var st = await gmStatus();
-      if (st === 'new') { clearSession(); return; }   // cookie 丢失：下次再走完整解锁
-      if (st === 'unknown') { markOffline(); return; }
+      // 内网版跳过 /status：http 页面下 kd_sess 存不住，判成 new 会误清会话。
+      if (!LAN_MODE) {
+        var st = await gmStatus();
+        if (st === 'new') { clearSession(); return; }   // cookie 丢失：下次再走完整解锁
+        if (st === 'unknown') { markOffline(); return; }
+      }
       await vault.sync();
       saveCacheSnapshot();
       markOnline();

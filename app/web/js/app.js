@@ -1407,13 +1407,31 @@
       '<button class="btn pri" id="cok" type="button" disabled>修改并重新加密</button></div>' +
       '</div><div id="crun" class="hide"><div class="prog"><i id="cpg"></i></div>' +
       '<div class="log" id="clg"></div></div></div>' +
+      '<div class="sec"><h3>油猴脚本</h3><div class="grid2">' +
+      '<label>公网版</label><div class="row about-install">' +
+      '<a class="btn pri" href="/keydock.user.js" target="_blank" rel="noopener">安装公网版</a>' +
+      '<span class="mono note">' + esc(root.location.origin + '/keydock.user.js') + '</span>' +
+      '<div class="note">用外网 https 域名访问时使用；令牌 7 天，剩余不足 24 小时自动续签。</div>' +
+      '</div>' +
+      '<label>内网版</label><div class="row about-install">' +
+      '<a class="btn" id="lanDl" href="#">安装内网版</a>' +
+      '<span class="mono note" id="lanDlUrl"></span>' +
+      '<div class="note" id="lanDlNote"></div>' +
+      '</div>' +
+      '<label>内网域名</label><div class="row">' +
+      '<input id="lanMatch" class="wide" placeholder="可选，如 nas.lan；多个用逗号分隔">' +
+      '<button class="btn sm" id="lanMatchSave" type="button">保存</button>' +
+      '<span class="err" id="lanMatchErr"></span>' +
+      '</div>' +
+      '<label></label><div class="note">填写后用该域名访问内网时内网版脚本同样生效；只能填域名或域名:端口。</div>' +
+      '<label>内网会话</label><div class="row">' +
+      '<button class="btn sm" id="lanRevoke" type="button">吊销内网会话</button>' +
+      '<span class="note" id="lanRevokeNote">吊销后所有内网版脚本下次打开都要重新输一次主密码。</span>' +
+      '<span class="r-fail" id="lanRevokeErr"></span>' +
+      '</div>' +
+      '</div></div>' +
       '<div class="sec"><h3>关于</h3><div class="grid2">' +
       '<label>版本</label><span>v' + esc(statusInfo.version || '…') + ' by Mr lin</span>' +
-      '<label>油猴脚本</label><div class="about-install">' +
-      '<a class="btn pri" href="/keydock.user.js" target="_blank" rel="noopener">安装油猴脚本</a>' +
-      '<span class="mono note">' + esc(root.location.origin + '/keydock.user.js') + '</span>' +
-      '<div class="note">需先安装篡改猴（Tampermonkey）。打开后进入安装页，点「安装」即可；脚本已内置在本服务，地址与版本自动使用当前部署值。</div>' +
-      '</div>' +
       '<label>数据目录</label><span class="mono">/kd/data/keydock.db</span>' +
       '</div></div></div>';
 
@@ -1443,9 +1461,93 @@
     renderNeverList();
     renderDeletedList();
     bindChangePassword();
+    bindLanSection();
     if (bkCfg) applyBackupCfg(bkCfg);
     loadBackupSettings();
     loadBackups();
+  }
+
+  // ---------- 内网免密通道（DESIGN 17.4） ----------
+
+  function bindLanSection() {
+    var dl = $('#lanDl');
+    var urlEl = $('#lanDlUrl');
+    var noteEl = $('#lanDlNote');
+    var revoke = $('#lanRevoke');
+    var revokeNote = $('#lanRevokeNote');
+    var revokeErr = $('#lanRevokeErr');
+    var matchEl = $('#lanMatch');
+    var matchErr = $('#lanMatchErr');
+    var base = (statusInfo && statusInfo.lan) || { enabled: false };
+
+    function setDisabled(a) {
+      if (a) {
+        dl.classList.add('dis');
+        dl.setAttribute('aria-disabled', 'true');
+        dl.removeAttribute('href');
+      } else {
+        dl.classList.remove('dis');
+        dl.removeAttribute('aria-disabled');
+      }
+    }
+
+    // 未启用 / 非内网访问时的提示；内网访问时给出可安装地址。
+    if (!base.enabled) {
+      setDisabled(true);
+      urlEl.textContent = '';
+      noteEl.textContent = '服务端未启用内网通道（未配置 KD_LAN_LISTEN），内网版脚本不可用。';
+    } else if (root.location.protocol === 'http:') {
+      var u = root.location.origin + '/keydock.lan.user.js';
+      setDisabled(false);
+      dl.setAttribute('href', u);
+      urlEl.textContent = u;
+      noteEl.textContent = '内网专用：令牌 90 天并自动续签，首次输一次主密码后长期免输；' +
+        '内网 http 为明文传输，勿在不可信网络使用。';
+    } else {
+      setDisabled(true);
+      urlEl.textContent = base.url || '';
+      noteEl.textContent = base.url
+        ? '请用上面的内网地址打开本页再下载（内网版脚本只允许在内网下载）。'
+        : '未探测到内网地址，请用内网 IP 打开本页后再下载。';
+    }
+
+    if (!base.enabled) {
+      revoke.disabled = true;
+      matchEl.disabled = true;
+      $('#lanMatchSave').disabled = true;
+    } else {
+      api.call('GET', '/lan').then(function (info) {
+        if (state.page !== 'settings' || !info) return;
+        matchEl.value = (info.match || []).join(', ');
+        if (typeof info.epoch === 'number') {
+          revokeNote.textContent = '吊销后所有内网版脚本下次打开都要重新输一次主密码（当前代次 ' + info.epoch + '）。';
+        }
+      }).catch(function () { /* 读取失败不影响其他设置项 */ });
+    }
+
+    $('#lanMatchSave').addEventListener('click', function () {
+      matchErr.textContent = '';
+      var list = String(matchEl.value || '').split(',').map(function (s) { return s.trim(); })
+        .filter(function (s) { return !!s; });
+      api.call('POST', '/lan/match', { match: list }).then(function (res) {
+        matchEl.value = ((res && res.match) || []).join(', ');
+        toast('内网域名已保存');
+      }).catch(function (e) { matchErr.textContent = errorMessage(e); });
+    });
+
+    revoke.addEventListener('click', function () {
+      revokeErr.textContent = '';
+      if (!root.confirm('吊销内网会话？所有内网版脚本下次打开都要重新输入主密码。')) return;
+      revoke.disabled = true;
+      api.call('POST', '/lan/revoke').then(function (res) {
+        revoke.disabled = false;
+        revokeNote.textContent = '已吊销：内网版脚本下次打开需要重新输入主密码（当前代次 ' +
+          (res && res.epoch) + '）。';
+      }).catch(function (e) {
+        revoke.disabled = false;
+        revokeErr.textContent = errorMessage(e);
+      });
+    });
   }
 
   function loadBackupSettings() {
@@ -2052,6 +2154,19 @@
 
   // ---------- 启动 ----------
 
+  // 经内网 http 通道打开时在顶栏显示「内网免密模式」标识。
+  function updateLanBadge() {
+    var badge = $('#lanBadge');
+    if (!badge) return;
+    var lan = (statusInfo && statusInfo.lan) || {};
+    if (lan.enabled && root.location.protocol === 'http:') {
+      badge.classList.remove('hide');
+      badge.title = '内网通道：' + (lan.url || root.location.origin);
+    } else {
+      badge.classList.add('hide');
+    }
+  }
+
   function renderStartupError(message) {
     var main = $('#main');
     main.innerHTML = '<div class="center"><div class="gate">' +
@@ -2091,6 +2206,7 @@
     api.call('GET', '/status', null, { auth: false }).then(function (st) {
       statusInfo = st || { version: '' };
       updateVersion();
+      updateLanBadge();
       return vault.probe();
     }).then(function () {
       render();

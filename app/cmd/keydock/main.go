@@ -20,6 +20,7 @@ import (
 	"keydock/internal/auth"
 	"keydock/internal/backup"
 	"keydock/internal/config"
+	"keydock/internal/lan"
 	"keydock/internal/logx"
 	"keydock/internal/store"
 	"keydock/internal/tlsreload"
@@ -63,6 +64,10 @@ func run() error {
 	// 油猴脚本必须在编译期打包；为空说明生成/构建流程有误，直接失败而不是降级。
 	if len(userscript.Raw()) == 0 {
 		return errors.New("油猴脚本未打包：请先运行 scripts/gen_userscript.sh 并重新构建")
+	}
+	// 纯 JS 加密后端供内网 HTTP 后台使用，同样必须打包。
+	if len(userscript.PureCrypto()) == 0 {
+		return errors.New("纯 JS 加密后端未打包：请先运行 scripts/gen_userscript.sh 并重新构建")
 	}
 
 	var logger *logx.Logger
@@ -115,7 +120,10 @@ func run() error {
 		logger.Infof("启动清理：删除满 %d 天的条目 %d 条", store.DeletedKeepDays, n)
 	}
 
-	userJS := userscript.Render(userscript.Raw(), cfg.PublicURL, version)
+	userJS := userscript.Render(userscript.Raw(), userscript.Params{
+		BaseURL: cfg.PublicURL,
+		Version: version,
+	})
 	logger.Infof("油猴脚本已打包: %d 字节", len(userJS))
 
 	// 备份服务：调度时区取 cfg.TZ（默认 Asia/Shanghai），由 main 启动调度器。
@@ -148,6 +156,33 @@ func run() error {
 		Logger:    logger,
 		Root:      cfg.Root,
 		Backup:    bk,
+
+		// 内网免密通道（DESIGN 第 17 节）：同一进程多开一个 HTTP 监听。
+		Lan: api.LanConfig{
+			Enabled:             cfg.LanEnabled(),
+			TTL:                 cfg.LanTTL,
+			DownloadOnlyPrivate: cfg.LanDownloadOnlyPrivate,
+			BaseURL:             lan.DetectBaseURL(cfg.LanListen),
+			Port:                lan.ListenPort(cfg.LanListen),
+		},
+		LanUserJS: func(baseURL string) ([]byte, error) {
+			// 额外内网域名 = 环境变量 KD_LAN_MATCH + 设置页填写的域名。
+			matches := append([]string{}, cfg.LanMatch...)
+			if v, ok, err := st.GetSetting("lan_match_domains"); err == nil && ok {
+				for _, p := range strings.Split(v, ",") {
+					if p = strings.TrimSpace(p); p != "" {
+						matches = append(matches, p)
+					}
+				}
+			}
+			return userscript.Render(userscript.Raw(), userscript.Params{
+				BaseURL: baseURL,
+				Version: version,
+				LAN:     true,
+				Match:   matches,
+			}), nil
+		},
+		PureJS: userscript.PureCrypto(),
 	})
 
 	srv := &http.Server{
@@ -165,18 +200,37 @@ func run() error {
 	go reloader.Start(ctx)
 	go bk.StartScheduler(ctx)
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		logger.Infof("密钥坞启动: version=%s listen=%s root=%s", version, cfg.Listen, cfg.Root)
 		errCh <- srv.ListenAndServeTLS("", "")
 	}()
+
+	// 内网免密通道：独立 HTTP 监听，只放行私网来源；未配置时完全不启动。
+	var lanSrv *http.Server
+	if cfg.LanEnabled() {
+		lanSrv = &http.Server{
+			Addr:              cfg.LanListen,
+			Handler:           lan.Guard(handler),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		if base := lan.DetectBaseURL(cfg.LanListen); base != "" {
+			logger.Infof("内网通道已启用: listen=%s ttl=%s（探测地址 %s，容器内可能不准；实际以下内网访问地址为准）",
+				cfg.LanListen, cfg.LanTTL, base)
+		} else {
+			logger.Infof("内网通道已启用: listen=%s ttl=%s", cfg.LanListen, cfg.LanTTL)
+		}
+		go func() {
+			errCh <- lanSrv.ListenAndServe()
+		}()
+	}
 
 	select {
 	case <-ctx.Done():
 		logger.Infof("收到退出信号，开始优雅关闭")
 	case err := <-errCh:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("HTTPS 服务异常退出: %w", err)
+			return fmt.Errorf("服务异常退出: %w", err)
 		}
 		return nil
 	}
@@ -185,6 +239,11 @@ func run() error {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Errorf("优雅关闭失败: %v", err)
+	}
+	if lanSrv != nil {
+		if err := lanSrv.Shutdown(shutdownCtx); err != nil {
+			logger.Errorf("内网通道优雅关闭失败: %v", err)
+		}
 	}
 	logger.Infof("密钥坞已退出")
 	return nil
