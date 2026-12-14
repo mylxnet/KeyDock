@@ -8,6 +8,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @connect      __KD_HOST__
 // @downloadURL  __KD_PUBLIC_URL__/keydock.user.js
 // @updateURL    __KD_PUBLIC_URL__/keydock.meta.js
@@ -224,7 +225,7 @@
       timeout: REQUEST_TIMEOUT,
       getToken: function () { return apiToken; },
       setToken: function (v) { apiToken = v || ''; },
-      onUnauthorized: function () { lockLocal(); }
+      onUnauthorized: function () { dropToken(); }
     });
     vault = VAULT.create({
       api: api,
@@ -240,10 +241,15 @@
     });
   }
 
-  function lockLocal() {
+  function lockLocal(why) {
     apiToken = '';
     if (vault) vault.lock();
     clearSession();
+  }
+
+  // 令牌失效：只丢本页令牌，保留共享会话，避免一个标签页把其他标签页一起踢下线。
+  function dropToken() {
+    apiToken = '';
   }
 
   // ---------- 本浏览器会话共享（DESIGN 4.5 方案 A） ----------
@@ -254,7 +260,8 @@
     var o = null;
     try { o = JSON.parse(raw); } catch (e) { return null; }
     if (!o || o.v !== 1) return null;
-    if (typeof o.token !== 'string' || !o.token || typeof o.vk !== 'string' || !o.vk) return null;
+    // 令牌可以为空：离线解锁只共享 VK，联网后由任一标签页补登录。
+    if (typeof o.token !== 'string' || typeof o.vk !== 'string' || !o.vk) return null;
     return o;
   }
 
@@ -271,7 +278,8 @@
     gmSet(SESSION_KEY, JSON.stringify({
       v: 1, token: api.getToken(), vk: vk, at: Date.now()
     }));
-    await gmStatus();
+    // 无令牌（离线解锁）时不必请求 status：等联网补登录后再下发 kd_sess。
+    if (api.getToken()) await gmStatus();
   }
 
   // 复用同浏览器会话的解锁状态：先用本地密文快照立即可用，会话校验与同步都放后台。
@@ -280,6 +288,10 @@
   async function adoptSession() {
     var sess = readSession();
     if (!sess) return false;
+    var hadCache = false;
+    try { hadCache = !!cache().readCache(); } catch (e) { hadCache = false; }
+    // 离线会话（无令牌）且没有本地快照：无从恢复，按未解锁处理。
+    if (!sess.token && !hadCache) return false;
     try {
       api.setToken(sess.token);
       vault.resumeVK(sess.vk);
@@ -288,9 +300,15 @@
       return false;
     }
 
+    // 离线会话（无令牌）：只共享了 VK，直接用本地快照；不请求 status，
+    // 否则服务端会判成 new 而把会话清掉。
+    if (!sess.token) {
+      await hydrateFromCache();
+      markOffline();
+      return true;
+    }
+
     // 本地先行：有密文快照就立刻解密装进内存，远端再慢也不干等。
-    var hadCache = false;
-    try { hadCache = !!cache().readCache(); } catch (e) { hadCache = false; }
     if (hadCache) {
       await hydrateFromCache();
       if (!bgSyncing) bgSyncing = verifyAndSync();
@@ -328,7 +346,8 @@
       if (f && !String(f.password.value || '').length) autoFill();
     } catch (e) {
       if (e && e.code === 'NETWORK') { markOffline(); return; }
-      if (e && (e.code === 'UNAUTHORIZED' || e.code === 'AUTH_FAILED')) lockLocal();
+      // 令牌失效不再清全局会话：其他标签页可能还在正常使用。
+      if (e && (e.code === 'UNAUTHORIZED' || e.code === 'AUTH_FAILED')) dropToken();
     } finally {
       bgSyncing = null;
     }
@@ -1274,6 +1293,8 @@
           if (!e || e.code !== 'NETWORK') throw e;
           // 网络不可达：改用本地密文缓存离线解锁（DESIGN 4.5 方案 A）。
           await offlineUnlock(pw);
+          // 离线解锁也写共享会话（VK + 空令牌），其他标签页可直接用本地缓存填写。
+          await saveSession();
           offline = true;
         }
         if (!offline) {
@@ -1749,6 +1770,48 @@
     maybePromptSave();
   }
 
+  // ---------- 跨标签页复用（同一个浏览器只输一次主密码） ----------
+
+  var sessionAt = 0;
+
+  // 别的标签页写入新会话后，本页自动复用并重新识别表单。
+  function adoptForeignSession() {
+    if (vault && vault.state === 'unlocked') return;
+    ensureDataQuiet().then(function (ok) {
+      if (!ok) return;
+      refreshUi();
+      autoFill();
+    });
+  }
+
+  // 原生变更通知优先，轮询兜底（管理器不支持监听时）。
+  function watchSession() {
+    var cur = readSession();
+    sessionAt = cur ? (cur.at || 0) : 0;
+    if (typeof GM_addValueChangeListener === 'function') {
+      try {
+        GM_addValueChangeListener(SESSION_KEY, function (name, oldValue, newValue, remote) {
+          if (!remote) return;
+          var s = null;
+          try { s = JSON.parse(String(newValue || 'null')); } catch (e) { s = null; }
+          if (!s || !s.vk) return;
+          if (s.at && s.at === sessionAt) return;
+          sessionAt = s.at || 0;
+          adoptForeignSession();
+        });
+      } catch (e) { /* 忽略：交给下面的轮询 */ }
+    }
+    setInterval(function () {
+      if (document.hidden) return;
+      if (vault && vault.state === 'unlocked') return;
+      var s = readSession();
+      if (!s) return;
+      if (s.at && s.at === sessionAt) return;
+      sessionAt = s.at || 0;
+      adoptForeignSession();
+    }, 4000);
+  }
+
   // ---------- 初始化 ----------
 
   function boot() {
@@ -1780,6 +1843,7 @@
     setTimeout(autoFill, 1800);
     setTimeout(watchForLoginForm, 2500);     // 懒加载或浮层登录表单的兜底识别
     setTimeout(appearPending, 900);
+    watchSession();                          // 其他标签页解锁后自动复用
   }
 
   if (document.readyState === 'loading') {

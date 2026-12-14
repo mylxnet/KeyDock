@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 版本：v1.0.2（开发中，`VERSION` 唯一来源）
+- 版本：v1.0.3（开发中，`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -26,7 +26,8 @@
 | 5a | 纯 JS 加密后端（@noble，MIT）+ 油猴脚本主体（解锁/识别/填入/选择/保存提示/HTTP 入口） | `f3a1a85` |
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
-| v1.0.2 | 无 `<form>` 页面（Layui/若依）与弹窗登录可识别；注册/改密页排除；新标签页与首次解锁本地先行，填写不等远端同步 | 本轮改动，待提交 |
+| v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 本轮改动，待提交 |
+| v1.0.2 | 无 `<form>` 页面（Layui/若依）与弹窗登录可识别；注册/改密页排除；新标签页与首次解锁本地先行，填写不等远端同步 | 已提交 `be0eeba` |
 | v1.0.1 | 脚本页面内界面重做：顶部细条 + 灵动岛 + 密码框内小钥匙 + Edge 风格账号下拉；提示统一 1.2 秒 / 12 秒收回；删除右下角浮层与全部油猴菜单；离线补传改为岛内「同步」内置重新登录；修复 `/status` 失败误清会话导致的「自动锁定」 | 已提交 `815b095` |
 
 各阶段验收结论：`doc/tasks/stageN_acceptance.md`；状态流水：`doc/tasks/STATUS.md`。
@@ -48,6 +49,9 @@
 | 验收 404 误判 | 旧进程占端口 | `pgrep -x <二进制>` | 启动后核对 `/proc/<pid>/environ` |
 | goproxy.cn 一度证书不匹配 | 网络临时问题 | 阿里云 + goproxy.cn 双源 | — |
 | WSL 连接器超时 | 单命令 > 5 分钟 | 长任务后台运行、分段取结果 | — |
+| 一个标签页解锁后，另一个标签页仍要主密码 | 没有跨标签页通知：`adoptSession()` 只在 `autoFill`、`visibilitychange`、URL 变化时被调用，两窗口并排都可见时永不触发 | `GM_addValueChangeListener` 监听 `kd.session` + 4 秒轮询兜底，未解锁时自动复用并重识别表单 | 共享状态要有变更通知，不能只靠"用户切回前台" |
+| 离线解锁后其他标签页仍要主密码 | `offlineUnlock()` 不写 `kd.session`，且 `readSession()` 要求令牌非空 | 离线也写会话（VK + 空令牌），`adoptSession()` 无令牌走本地快照、不请求 `/status` | 状态模型要容纳"已解锁但无令牌" |
+| 一个标签页的令牌失效会把所有标签页踢下线 | `verifyAndSync()` 收到 401 调 `lockLocal()`，连带 `clearSession()` 清掉共享会话 | 改 `dropToken()`，只丢本页令牌 | 清理本地状态要区分"本页"与"全局" |
 | HTTP 页面脚本里 `crypto.subtle` 为 undefined | 浏览器只对安全上下文暴露 Web Crypto（Edge 151 + TM 5.5.1 实测 HTTP 页面 `isSecureContext=false`） | 脚本统一改纯 JS 后端（@noble/hashes 1.8.0、@noble/ciphers 1.3.0，MIT），见 DESIGN 4.9 | 沙箱能力必须实测，不能凭经验 |
 | 装好脚本后页面无任何 UI | Tampermonkey `@grant` 把脚本包进函数作用域，vendor 的 `var KDNoble` 不是全局属性，`crypto-pure` 抛「缺少加密束」 | `crypto-pure` 同时查局部与全局；`gen_userscript.sh` 在 vendor 后补 `globalThis.KDNoble = KDNoble` | 打包产物要按目标运行时作用域验证 |
 | 修完仍报 `ReferenceError: loading is not defined` | 主脚本漏声明变量 | 补 `var loading = null` | 浏览器控制台是唯一可信验证 |
