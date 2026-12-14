@@ -29,9 +29,15 @@
 - 双监听实测：`http://127.0.0.1:18087/api/v1/status` 返回 `lan.enabled=true, ttlHours=2160`；内网首页输出 `crypto-pure.js`、公网首页仍为 `crypto.js`；内网版元数据为 `@include` 私网正则、公网版为 `@match *://*/*` + `@exclude` 私网正则
 - 纯 JS 后端在无 `crypto.subtle` 的环境下可导出 `KDCrypto` 并派生出 32 字节 AuthKey
 
+### 修复
+
+- 内网端口不能再与 HTTPS 同端口：`KD_LAN_LISTEN` 与 `KD_LISTEN` 端口相同时在配置阶段直接拒绝启动，并提示改用 `:10087` 之类的端口（此前会在运行时绑定失败，表现为整个服务起不来、内网打不开）
+- 内网监听失败不再拖垮外网：启动前先探测端口，失败只记 ERROR 日志并跳过内网通道，`/api/v1/status` 的 `lan.enabled` 如实返回 `false`；运行期内网通道异常退出也只记录日志
+- 部署文档纠正：内网通道是独立监听，需要额外映射一条端口（如 `10087:10087`），访问地址为 `http://<NAS 内网 IP>:10087`
+
 ### 发布
 
-- 2026-12-15 构建并推送镜像 `v1.1.0` 与 `latest` 到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`（digest `sha256:bf88bcf4…`，amd64，单 manifest）
+- 2026-12-15 构建并推送镜像 `v1.1.0` 与 `latest` 到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`（digest `sha256:3f9c8eb9…`，amd64，单 manifest）
 - 油猴脚本模板 175,710 字节（服务端注入后公网版 175,868 字节）；`dist/` 重新生成 `keydock.local.user.js`（公网版）与 `keydock.lan.local.user.js`（内网版）两份 1.1.0 独立版
 
 ## v1.0.3（2026-12-15）

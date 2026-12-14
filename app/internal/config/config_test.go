@@ -183,7 +183,7 @@ func TestDataDirAndDBPath(t *testing.T) {
 // TestLoadLanOptions 校验内网通道配置项：监听、TTL、下载限制与附加域名。
 func TestLoadLanOptions(t *testing.T) {
 	c, err := Load(envMap(map[string]string{
-		"KD_LAN_LISTEN":                ":10086",
+		"KD_LAN_LISTEN":                ":10087",
 		"KD_LAN_TTL":                   "720h",
 		"KD_LAN_DOWNLOAD_ONLY_PRIVATE": "0",
 		"KD_LAN_MATCH":                 "nas.lan, kd.home.lan ,",
@@ -191,7 +191,7 @@ func TestLoadLanOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load 内网配置失败: %v", err)
 	}
-	if !c.LanEnabled() || c.LanListen != ":10086" {
+	if !c.LanEnabled() || c.LanListen != ":10087" {
 		t.Fatalf("LanListen 不符: %+v", c)
 	}
 	if c.LanTTL != 720*time.Hour {
@@ -219,5 +219,30 @@ func TestLoadInvalidLanOptions(t *testing.T) {
 		if !strings.Contains(err.Error(), c.key) {
 			t.Fatalf("错误信息应含变量名 %s: %v", c.key, err)
 		}
+	}
+}
+
+// TestLoadLanSamePort 校验内网端口不能与 HTTPS 端口相同（同一端口无法同时承载两种协议）。
+func TestLoadLanSamePort(t *testing.T) {
+	_, err := Load(envMap(map[string]string{"KD_LAN_LISTEN": ":10086"}))
+	if err == nil {
+		t.Fatal("内网端口与 KD_LISTEN 相同时应返回错误")
+	}
+	if !strings.Contains(err.Error(), "KD_LAN_LISTEN") || !strings.Contains(err.Error(), "10086") {
+		t.Fatalf("错误信息应说明端口冲突: %v", err)
+	}
+
+	c, err := Load(envMap(map[string]string{"KD_LAN_LISTEN": ":10087"}))
+	if err != nil {
+		t.Fatalf("不同端口应通过: %v", err)
+	}
+	if c.LanListen != ":10087" {
+		t.Fatalf("LanListen = %q", c.LanListen)
+	}
+
+	// 自定义 HTTPS 端口时按端口比较，而不是按整串。
+	_, err = Load(envMap(map[string]string{"KD_LISTEN": "0.0.0.0:18086", "KD_LAN_LISTEN": ":18086"}))
+	if err == nil {
+		t.Fatal("写法不同但端口相同时应返回错误")
 	}
 }

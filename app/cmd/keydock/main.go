@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -144,6 +145,18 @@ func run() error {
 		}
 	}
 
+	// 内网免密通道（DESIGN 17.1）：独立 HTTP 监听。先探测端口可用性，
+	// 绑定失败只跳过内网通道并记录错误，不影响外网 HTTPS。
+	var lanLn net.Listener
+	if cfg.LanEnabled() {
+		ln, err := net.Listen("tcp", cfg.LanListen)
+		if err != nil {
+			logger.Errorf("内网通道监听失败: %v（已跳过内网通道，外网 HTTPS 不受影响；请检查 KD_LAN_LISTEN 端口是否被占用）", err)
+		} else {
+			lanLn = ln
+		}
+	}
+
 	handler := api.New(api.Deps{
 		Version:   version,
 		Store:     st,
@@ -159,7 +172,7 @@ func run() error {
 
 		// 内网免密通道（DESIGN 第 17 节）：同一进程多开一个 HTTP 监听。
 		Lan: api.LanConfig{
-			Enabled:             cfg.LanEnabled(),
+			Enabled:             lanLn != nil,
 			TTL:                 cfg.LanTTL,
 			DownloadOnlyPrivate: cfg.LanDownloadOnlyPrivate,
 			BaseURL:             lan.DetectBaseURL(cfg.LanListen),
@@ -200,15 +213,15 @@ func run() error {
 	go reloader.Start(ctx)
 	go bk.StartScheduler(ctx)
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 1)
 	go func() {
 		logger.Infof("密钥坞启动: version=%s listen=%s root=%s", version, cfg.Listen, cfg.Root)
 		errCh <- srv.ListenAndServeTLS("", "")
 	}()
 
-	// 内网免密通道：独立 HTTP 监听，只放行私网来源；未配置时完全不启动。
+	// 内网通道已在前面完成端口探测：这里只负责挂上处理器并记录日志。
 	var lanSrv *http.Server
-	if cfg.LanEnabled() {
+	if lanLn != nil {
 		lanSrv = &http.Server{
 			Addr:              cfg.LanListen,
 			Handler:           lan.Guard(handler),
@@ -221,7 +234,10 @@ func run() error {
 			logger.Infof("内网通道已启用: listen=%s ttl=%s", cfg.LanListen, cfg.LanTTL)
 		}
 		go func() {
-			errCh <- lanSrv.ListenAndServe()
+			// 内网通道异常退出不拖垮外网：只记录错误。
+			if err := lanSrv.Serve(lanLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Errorf("内网通道异常退出: %v（外网 HTTPS 继续服务）", err)
+			}
 		}()
 	}
 

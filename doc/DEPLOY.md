@@ -88,10 +88,11 @@ services:
       KD_CERT: /certs/fullchain.pem
       KD_KEY: /certs/privkey.pem
       KD_LOG_LEVEL: INFO
-      # 内网免密通道：同一容器多开一个 HTTP 监听；不用时整行删掉即可
-      KD_LAN_LISTEN: ":10086"
+      # 内网免密通道：另开一个 HTTP 监听，端口必须与 KD_LISTEN 不同；不用时整行删掉
+      KD_LAN_LISTEN: ":10087"
     ports:
       - "10086:10086"
+      - "10087:10087"
     volumes:
       - /vol1/1000/docker/keydock:/kd
       - /vol1/1000/docker/keydock-certs:/certs:ro
@@ -102,15 +103,15 @@ docker compose up -d
 docker compose logs -f keydock
 ```
 
-注意：内网通道与 HTTPS 共用同一个容器端口（HTTPS 在 TCP 层由 TLS 握手区分，HTTP 直接走明文），因此只需映射 `10086:10086`；若把 `KD_LAN_LISTEN` 写成 `:10087`，需要额外增加一条 `-p 10087:10087`。
+注意：内网通道是**独立监听**，`KD_LAN_LISTEN` 的端口必须与 `KD_LISTEN` 不同——同一个端口不能同时承载 HTTPS 与 HTTP（容器内 HTTPS 已占用 10086，再监听 `:10086` 会因端口被占而启动失败）。因此要多映射一条 `10087:10087`，内网访问地址是 `http://<NAS 的内网 IP>:10087`。
 
 不使用 compose 时等价命令：
 
 ```bash
 docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
   -e TZ=Asia/Shanghai -e KD_ROOT=/kd -e KD_PUBLIC_URL="https://<你的NAS域名>:10086" \
-  -e KD_LAN_LISTEN=":10086" \
-  -p 10086:10086 \
+  -e KD_LAN_LISTEN=":10087" \
+  -p 10086:10086 -p 10087:10087 \
   -v /vol1/1000/docker/keydock:/kd \
   -v /vol1/1000/docker/keydock-certs:/certs:ro \
   registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0
@@ -120,7 +121,7 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
 
 ```
 密钥坞启动: version=1.1.0 listen=:10086 root=/kd
-内网通道已启用: listen=:10086 url=http://192.168.1.10:10086 ttl=2160h0m0s
+内网通道已启用: listen=:10087 ttl=2160h0m0s（探测地址 http://192.168.1.10:10087，容器内可能不准；实际以下内网访问地址为准）
 油猴脚本已打包: <字节数>
 ```
 
@@ -130,8 +131,8 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
 curl -k https://<你的NAS域名>:10086/api/v1/status
 # 期望：{"inited":false,...,"lan":{"enabled":true,...}}，初始化后 inited 变 true
 
-curl http://192.168.1.10:10086/api/v1/status        # 内网 http 通道
-curl http://192.168.1.10:10086/keydock.lan.user.js  # 内网版脚本（公网来源会 403）
+curl http://192.168.1.10:10087/api/v1/status        # 内网 http 通道
+curl http://192.168.1.10:10087/keydock.lan.user.js  # 内网版脚本（公网来源会 403）
 ```
 
 ## 6. 首次初始化

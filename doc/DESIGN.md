@@ -438,9 +438,9 @@ services:
 | 通道 | 协议 | 地址 | 用途 |
 |---|---|---|---|
 | 外网 | HTTPS | 域名 + 端口（如 `https://nas.example.com:10086`） | 公网版脚本、管理后台 |
-| 内网 | HTTP | IP + 端口（如 `http://192.168.1.10:10086`） | 内网版脚本、内网后台、长期令牌签发 |
+| 内网 | HTTP | IP + 端口（如 `http://192.168.1.10:10087`） | 内网版脚本、内网后台、长期令牌签发 |
 
-同一镜像、同一进程、同一份数据，仅多开一个 http 监听；`KD_LAN_LISTEN` 为空则完全不启用，对公网通道零影响。内网 http 端口只接受 RFC1918 与回环来源，其余 403；不信任 `X-Forwarded-For`。
+同一镜像、同一进程、同一份数据，仅多开一个 http 监听；`KD_LAN_LISTEN` 为空则完全不启用，对公网通道零影响。内网 http 端口只接受 RFC1918 与回环来源，其余 403；不信任 `X-Forwarded-For`。内网端口必须与 HTTPS 端口不同（同一端口无法同时承载两种协议，配置阶段直接拒绝启动）；内网监听绑定失败只记录错误并跳过内网通道，外网 HTTPS 继续服务。
 
 ### 17.2 令牌与会话
 
@@ -493,7 +493,7 @@ services:
 | 环节 | 实现 |
 |---|---|
 | 来源判定 | `app/internal/lan`：只看 `RemoteAddr`，判定 RFC1918 与回环，`Guard` 包住整个处理器，非私网来源 403 纯文本；`X-Forwarded-For` 全程不参与 |
-| 双监听 | `main` 在 `KD_LAN_LISTEN` 非空时再起一个 `http.Server`，同一处理器；任一服务异常退出即整体失败，退出信号同时优雅关闭两个监听 |
+| 双监听 | `main` 在 `KD_LAN_LISTEN` 非空时再起一个 `http.Server`，同一处理器；端口与 `KD_LISTEN` 相同则配置阶段拒绝启动；内网端口绑定失败只记 ERROR 并跳过内网通道，外网 HTTPS 不受影响；退出信号同时优雅关闭两个监听 |
 | 令牌分流 | `auth.IssueWithTTL` / `RefreshWithTTL`；`api.tokenTTLFor` 按来源返回 `KD_LAN_TTL` 或默认 TTL。`/init`、`/recover`、`/rekey/commit` 属一次性动作，仍用默认 TTL |
 | epoch | settings 键 `lan_epoch`；`GET /api/v1/lan/epoch` 免鉴权只返回整数，`POST /api/v1/lan/revoke` 需令牌。脚本把 epoch 存进会话对象的 `e` 字段，`adoptSession` 时不一致即清会话并要求重新输入主密码 |
 | 两份脚本 | 同一份模板由服务端按请求渲染：`__KD_NAME__` / `__KD_NS__` / `__KD_FILE__` / `__KD_META_MATCH__` / `__KD_LAN_MODE__`。私网段用同一条正则，公网版作 `@exclude`、内网版作 `@include`；正则同时含 `https`，避免私网 https 出现无脚本接管的空档 |

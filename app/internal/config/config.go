@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"path/filepath"
 	"strings"
 	"time"
@@ -162,7 +163,27 @@ func Load(getenv func(string) string) (Config, error) {
 			}
 		}
 	}
+	// 内网通道是独立监听：同一个端口不能同时承载 HTTPS 与 HTTP，
+	// 端口相同时提前拒绝启动，避免部署后才在运行时绑定失败。
+	if c.LanListen != "" {
+		if p := listenPort(c.LanListen); p != "" && p == listenPort(c.Listen) {
+			return Config{}, fmt.Errorf(
+				"KD_LAN_LISTEN 非法: %q（端口 %s 与 KD_LISTEN 相同；同一端口无法同时承载 HTTPS 与 HTTP，请改用 :10087 等其它端口）",
+				c.LanListen, p)
+		}
+	}
 	return c, nil
+}
+
+// listenPort 从监听地址中取出端口，取不到返回空串。
+func listenPort(listen string) string {
+	if _, port, err := net.SplitHostPort(listen); err == nil {
+		return port
+	}
+	if strings.HasPrefix(listen, ":") {
+		return strings.TrimPrefix(listen, ":")
+	}
+	return ""
 }
 
 // DataDir 返回数据目录。
