@@ -734,7 +734,7 @@
       return { recoveryKey: recoveryKey };
     }
 
-    async function unlock(password, deviceName) {
+    async function unlock(password, deviceName, opts) {
       var pre = await api.call('GET', '/prelogin', null, { auth: false });
       var kdfSalt = C.b64decode(pre.kdfSalt);
       var mk = await C.deriveMaster(password, kdfSalt, pre.kdfIter);
@@ -751,7 +751,8 @@
       if (onUnlockMaterial) {
         onUnlockMaterial({ kdfSalt: pre.kdfSalt, kdfIter: pre.kdfIter, wrappedVK: res.wrappedVK });
       }
-      await sync();
+      // 脚本端可传 skipSync：先用本地密文快照立即可用，同步交给后台。
+      if (!(opts && opts.skipSync)) await sync();
       return true;
     }
 

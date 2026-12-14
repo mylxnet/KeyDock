@@ -1532,7 +1532,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return { recoveryKey: recoveryKey };
     }
 
-    async function unlock(password, deviceName) {
+    async function unlock(password, deviceName, opts) {
       var pre = await api.call('GET', '/prelogin', null, { auth: false });
       var kdfSalt = C.b64decode(pre.kdfSalt);
       var mk = await C.deriveMaster(password, kdfSalt, pre.kdfIter);
@@ -1549,7 +1549,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       if (onUnlockMaterial) {
         onUnlockMaterial({ kdfSalt: pre.kdfSalt, kdfIter: pre.kdfIter, wrappedVK: res.wrappedVK });
       }
-      await sync();
+      // 脚本端可传 skipSync：先用本地密文快照立即可用，同步交给后台。
+      if (!(opts && opts.skipSync)) await sync();
       return true;
     }
 
@@ -2585,13 +2586,12 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     await gmStatus();
   }
 
-  // 复用同浏览器会话的解锁状态：只有服务端明确回「浏览器已重开」（sess=new）才清会话；
-  // 请求失败或被网络打断时保留会话并按离线处理，避免「没关浏览器却要重新输主密码」。
+  // 复用同浏览器会话的解锁状态：先用本地密文快照立即可用，会话校验与同步都放后台。
+  var bgSyncing = null;
+
   async function adoptSession() {
     var sess = readSession();
     if (!sess) return false;
-    var st = await gmStatus();
-    if (st === 'new') { clearSession(); return false; }
     try {
       api.setToken(sess.token);
       vault.resumeVK(sess.vk);
@@ -2599,25 +2599,50 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       lockLocal();
       return false;
     }
-    // 连不上服务端：用本地密文快照继续可用，等退避重试补上同步。
-    if (st === 'unknown') {
-      markOffline();
+
+    // 本地先行：有密文快照就立刻解密装进内存，远端再慢也不干等。
+    var hadCache = false;
+    try { hadCache = !!cache().readCache(); } catch (e) { hadCache = false; }
+    if (hadCache) {
       await hydrateFromCache();
+      if (!bgSyncing) bgSyncing = verifyAndSync();
       return true;
     }
+
+    // 没有本地快照（首次或清过缓存）：只能先问服务端再拉一次。
+    var st = await gmStatus();
+    if (st === 'new') { clearSession(); return false; }
+    if (st === 'unknown') { markOffline(); return true; }
     try {
       await vault.sync();
       saveCacheSnapshot();
       markOnline();
       return true;
     } catch (e) {
-      if (e && e.code === 'NETWORK') {
-        markOffline();
-        await hydrateFromCache();
-        return true;
-      }
+      if (e && e.code === 'NETWORK') { markOffline(); return true; }
       lockLocal();
       return false;
+    }
+  }
+
+  // 后台校验会话并同步：失败只影响数据新鲜度，不影响本次填写。
+  async function verifyAndSync() {
+    try {
+      var st = await gmStatus();
+      if (st === 'new') { clearSession(); return; }   // cookie 丢失：下次再走完整解锁
+      if (st === 'unknown') { markOffline(); return; }
+      await vault.sync();
+      saveCacheSnapshot();
+      markOnline();
+      refreshUi();
+      // 同步拿到新数据时，如果密码框还空着就补填一次（不覆盖用户已输入的内容）。
+      var f = findLoginForm();
+      if (f && !String(f.password.value || '').length) autoFill();
+    } catch (e) {
+      if (e && e.code === 'NETWORK') { markOffline(); return; }
+      if (e && (e.code === 'UNAUTHORIZED' || e.code === 'AUTH_FAILED')) lockLocal();
+    } finally {
+      bgSyncing = null;
     }
   }
 
@@ -2774,6 +2799,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     '.bar.bar-dim{opacity:0;transform:translateX(-50%) scale(.4);pointer-events:none;',
     'transition:opacity .12s ease 0s,transform .16s ease 0s}',
     '.bar[hidden]{display:none}',
+    // 有未处理的保存提示时，细条右端留一个小圆点，提示可以再次展开。
+    '.bar.has-pending::after{content:"";position:absolute;right:6px;top:50%;width:4px;height:4px;',
+    'border-radius:50%;background:#fff;transform:translateY(-50%);opacity:.9}',
     '.island{position:fixed;top:0;left:50%;z-index:2147483646;display:flex;flex-direction:column;',
     'width:264px;max-width:calc(100vw - 24px);padding:3px 5px 3px 7px;border-radius:16px;',
     'background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow);',
@@ -2883,6 +2911,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var uiLockHover = false;      // 未解锁行：悬停展开（1.2 秒）还是点击打开（12 秒）
   var uiSaveRec = null;         // 待保存的凭据
   var uiSaveExisting = null;    // 同用户名已存在的条目
+  var uiSaveHold = false;       // 保存提示已收回但仍保留记录，可从细条召回
+  var uiSaveStay = NEED_MS;     // 保存提示停留时长：默认 12 秒，登录成功后 30 秒
   var uiFlyActive = -1;
   var uiFlyRows = [];
 
@@ -3030,7 +3060,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     ui.closeBtn.addEventListener('click', function () {
       uiSaveRec = null;
       uiSaveExisting = null;
+      uiSaveHold = false;
       uiSetState('hidden');
+      refreshUi();
     });
     ui.laterBtn.addEventListener('click', doLater);
     ui.neverBtn.addEventListener('click', doNeverSave);
@@ -3065,6 +3097,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     }
     uiSaveRec = null;
     uiSaveExisting = null;
+    uiSaveHold = false;
     if (uiPromptDone) finishUnlock(false, null);
   }
 
@@ -3074,6 +3107,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     uiClearTimers();
     uiSaveRec = null;
     uiSaveExisting = null;
+    uiSaveHold = false;
     ui.badge.textContent = '钥';
     ui.title.textContent = text;
     ui.sub.textContent = '';
@@ -3110,11 +3144,36 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
   function scheduleIslandHide() {
     if (uiState === 'expanded' || (uiState === 'locked' && uiLockHover)) scheduleHoverHide();
-    else if (uiState === 'save' || uiState === 'locked') scheduleNeedHide();
+    else if (uiState === 'save') scheduleSaveHide();
+    else if (uiState === 'locked') scheduleNeedHide();
+  }
+
+  function scheduleSaveHide() {
+    if (uiHideTimer) clearTimeout(uiHideTimer);
+    uiHideTimer = setTimeout(function () { uiHideTimer = null; hideSaveKeep(); }, uiSaveStay);
+  }
+
+  // 保存提示到时收回：记录不丢，细条上留待处理圆点，随时可以再展开。
+  function hideSaveKeep() {
+    uiClearTimers();
+    if (ui) uiSetState('hidden');
+    uiSaveHold = !!uiSaveRec;
+    refreshUi();
+  }
+
+  // 从细条或小钥匙召回保存提示。
+  function restoreSave() {
+    var snap = uiSaveRec;
+    if (!snap) return;
+    uiSaveHold = false;
+    uiSaveRec = null;
+    uiSaveExisting = null;
+    promptSave(snap, 30000);
   }
 
   function expandIsland() {
     ensureUi();
+    if (uiSaveHold && uiSaveRec) { restoreSave(); return; }   // 有待处理的保存，优先召回
     if (uiState === 'save' || uiState === 'busy') return;    // 保存提示与进行中提示优先
     if (!unlockState()) { unlockFromIsland(false); return; }
     uiClearTimers();
@@ -3142,13 +3201,16 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     try { return matchingItems().length; } catch (e) { return 0; }
   }
 
-  // 细条与小钥匙：青色＝可用，灰色＝未解锁，无账号且已解锁时都隐藏。
+  // 细条与小钥匙：青色＝可用，灰色＝未解锁，无账号且已解锁时都隐藏（有未处理保存时例外）。
   function refreshUi() {
     if (!ui) return;
     var unlocked = unlockState();
+    var pending = uiSaveHold && !!uiSaveRec;
     var hide = !uiEntry || (unlocked && accountCount() === 0);
+    if (pending) hide = false;               // 待处理的保存要留一个入口
     ui.bar.hidden = hide;
     ui.key.hidden = hide;
+    ui.bar.classList.toggle('has-pending', pending);
     ui.bar.classList.toggle('is-locked', !unlocked);
     ui.key.classList.toggle('is-locked', !unlocked);
     var label = unlocked ? '用密钥坞填写' : '未解锁，点击输入主密码';
@@ -3172,7 +3234,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   function repositionKey() {
     if (!ui || !ui.key || !uiEntry) return;
     var el = uiEntry.password;
-    if (!el || !el.isConnected) { uiEntry = null; refreshUi(); return; }
+    if (!el || !el.isConnected) { uiEntry = null; refreshUi(); watchForLoginForm(); return; }
     var rect = el.getBoundingClientRect();
     if (rect.width < 32 || rect.height < 16) { ui.key.style.display = 'none'; return; }
     var size = 26;
@@ -3231,6 +3293,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   function onKeyClick(e) {
     e.preventDefault();
     e.stopPropagation();
+    if (uiSaveHold && uiSaveRec) { restoreSave(); return; }   // 先处理待保存，再走填写
     if (!ui || ui.key.hidden) return;
     var fields = (uiEntry && uiEntry.password && uiEntry.password.isConnected) ? uiEntry : findLoginForm();
     if (!fields) { uiToast('当前页面没有可填写的密码框'); return; }
@@ -3365,7 +3428,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     clearStep();
     uiSaveRec = null;
     uiSaveExisting = null;
+    uiSaveHold = false;
     uiSetState('hidden');
+    refreshUi();
   }
 
   function doNeverSave() {
@@ -3373,6 +3438,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var base = (snap && snap.base) || siteBase();
     uiSaveRec = null;
     uiSaveExisting = null;
+    uiSaveHold = false;
     (async function () {
       try { await vault.addNeverSave(base); } catch (e) { /* 失败也不影响本次选择 */ }
       clearStep();
@@ -3380,7 +3446,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     })();
   }
 
-  function promptSave(snap) {
+  function promptSave(snap, stayMs) {
     if (!snap || !snap.password) return;
     if (neverSaved()) return;
 
@@ -3401,8 +3467,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     ui.title.textContent = existing ? '更新密码？' : '保存密码？';
     ui.sub.textContent = '';
     ui.saveBtn.textContent = existing ? '更新' : '保存';
+    uiSaveHold = false;
+    uiSaveStay = stayMs || NEED_MS;
     uiSetState('save');
-    scheduleNeedHide();
+    scheduleSaveHide();
     refreshUi();
   }
 
@@ -3501,11 +3569,19 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         }
         uiBusy('正在解锁…');
         var offline = false;
+        var hadCache = false;
+        try { hadCache = !!cache().readCache(); } catch (e) { hadCache = false; }
         try {
-          await vault.unlock(pw, deviceName()); // unlock 内部已包含一次 sync
+          // 有本地密文快照时不等待同步：解出 VK 就先用缓存，同步放后台。
+          await vault.unlock(pw, deviceName(), hadCache ? { skipSync: true } : undefined);
           await saveSession();
-          // 拿到新令牌后立即补传离线队列（含离线解锁记录），DESIGN 6.5。
-          await syncNow();
+          if (hadCache) {
+            await hydrateFromCache();
+            if (!bgSyncing) bgSyncing = verifyAndSync();
+          } else {
+            // 拿到新令牌后立即补传离线队列（含离线解锁记录），DESIGN 6.5。
+            await syncNow();
+          }
         } catch (e) {
           if (!e || e.code !== 'NETWORK') throw e;
           // 网络不可达：改用本地密文缓存离线解锁（DESIGN 4.5 方案 A）。
@@ -3668,7 +3744,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
     var rect = el.getBoundingClientRect();
-    return rect.width > 1 && rect.height > 1;
+    if (rect.width > 1 && rect.height > 1) return true;
+    // 后台标签页或尚未参与布局时 rect 为 0，退回样式尺寸判断，避免整页识别失效。
+    if (rect.width > 1 || rect.height > 1) return false;
+    return !!(el.offsetWidth > 1 && el.offsetHeight > 1 && el.getClientRects().length);
   }
 
   function textInputsIn(scope) {
@@ -3683,20 +3762,82 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     return list;
   }
 
-  // 返回 {form, username, password}；识别不出唯一登录表单时返回 null。
+  // 注册、改密、找回密码里的密码框：不作为登录入口。
+  function isNonLoginPassword(pw) {
+    var ac = String(pw.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac === 'new-password') return true;
+    var name = String(pw.getAttribute('name') || '').toLowerCase();
+    var id = String(pw.id || '').toLowerCase();
+    return /confirm|repass|repeat|newpass|new_password|newpwd/.test(name) ||
+      /confirm|repass|repeat|newpass|new_password|newpwd/.test(id);
+  }
+
+  // 登录密码框打分：分越高越像“当前密码”登录框，用于多密码框页面的挑选。
+  // 登录字样只做加分，不作为单独触发条件。
+  function passwordScore(form, password) {
+    var score = 0;
+    var ac = String(password.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac === 'current-password') score += 6;
+    var name = String(password.getAttribute('name') || '').toLowerCase();
+    if (/^(password|passwd|pwd|pass)$/.test(name)) score += 4;
+    if (isNonLoginPassword(password)) score -= 6;
+    // 同一容器出现第二个可见密码框（确认密码）通常是注册或改密页。
+    var pwAll = form.querySelectorAll('input[type="password"]');
+    var pwVisible = 0;
+    for (var i = 0; i < pwAll.length; i++) { if (visible(pwAll[i])) pwVisible++; }
+    if (pwVisible > 1) score -= 5;
+    if (form.querySelector('input[type="submit"], button[type="submit"]')) score += 2;
+    // 容器内出现“登录/登入/Login”等字样时加分（body 级容器不算，避免页头链接误导）。
+    if (form !== document.body) {
+      var words = String(form.textContent || '').slice(0, 400).toLowerCase();
+      if (/登录|登入|登陆|log ?in|sign ?in/.test(words)) score += 3;
+      if (/注册|找回密码|重置密码|忘记密码|sign ?up|register|forgot|reset/.test(words)) score -= 4;
+    }
+    var inputs = form.querySelectorAll('input').length;
+    score -= Math.min(inputs, 12) * 0.1;      // 字段越多越不像登录框
+    if (textInputsIn(form).length >= 1) score += 2;
+    return score;
+  }
+
+  // 密码框所属的作用域：优先 form；无 form 的页面（Layui/若依等 AJAX 登录）
+  // 向上找最近的、含文本输入框的容器，最多 6 层，兜底整个 body。
+  function scopeOf(pw) {
+    var f = pw.form || pw.closest('form');
+    if (f) return f;
+    var node = pw.parentElement;
+    var depth = 0;
+    while (node && node !== document.body && depth < 6) {
+      if (node.querySelector('input[type="text"], input[type="email"], input[type="tel"]')) return node;
+      node = node.parentElement;
+      depth++;
+    }
+    return document.body;
+  }
+
+  // 返回 {form, username, password}；识别不出登录表单时返回 null。
   function findLoginForm() {
     var pwds = [];
     var all = document.querySelectorAll('input[type="password"]');
     for (var i = 0; i < all.length; i++) {
       if (visible(all[i])) pwds.push(all[i]);
     }
-    if (pwds.length !== 1) return null; // 0 个或 2 个以上（注册/改密）都不处理
+    if (!pwds.length) return null;
 
-    var password = pwds[0];
-    var form = password.form || password.closest('form');
-    if (!form) return null;
-    var autocomplete = String(password.getAttribute('autocomplete') || '').toLowerCase();
-    if (autocomplete === 'new-password') return null;
+    // 多个密码框（注册、找回密码、改密）不直接放弃，按登录特征打分后取最高的一个。
+    var best = null;
+    for (var j = 0; j < pwds.length; j++) {
+      var pw = pwds[j];
+      var f = scopeOf(pw);
+      if (!f) continue;
+      if (isNonLoginPassword(pw)) continue;
+      var ac = String(pw.getAttribute('autocomplete') || '').toLowerCase();
+      if (ac === 'new-password') continue;
+      var score = passwordScore(f, pw);
+      if (!best || score > best.score) best = { form: f, password: pw, score: score };
+    }
+    if (!best) return null;
+    var password = best.password;
+    var form = best.form;
 
     var texts = textInputsIn(form).filter(function (el) { return el !== password; });
     // 密码框之后通常没有用户名；只取密码框之前的候选。
@@ -3716,9 +3857,40 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return { el: el, score: score };
     });
     scored.sort(function (a, b) { return b.score - a.score; });
-    var username = scored.length ? scored[0].el : null;
+    // 没有像用户名的输入框时只填密码，不猜账号，避免填错位置。
+    var username = scored.length && scored[0].score > 0 ? scored[0].el : null;
     if (username && username === password) username = null;
     return { form: form, username: username, password: password };
+  }
+
+  // 识别不到登录表单时持续观察：密码框常在点击后才渲染（弹窗登录）。
+  // MutationObserver 合并变化 + 2 秒轮询兜底；识别到即停，入口消失后再次武装。
+  var watchTimer = null;
+  var watchObserver = null;
+  var watchTick = null;
+
+  function stopWatchForm() {
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+    if (watchTick) { clearTimeout(watchTick); watchTick = null; }
+    if (watchObserver) { watchObserver.disconnect(); watchObserver = null; }
+  }
+
+  function watchForLoginForm() {
+    if (uiEntry || watchObserver) return;
+    var probe = function () {
+      if (document.hidden) return;            // 后台标签页没有布局尺寸，等回前台再试
+      if (!findLoginForm()) return;
+      stopWatchForm();
+      autoFill();
+    };
+    watchTimer = setInterval(probe, 2000);
+    try {
+      watchObserver = new MutationObserver(function () {
+        if (watchTick) return;
+        watchTick = setTimeout(function () { watchTick = null; probe(); }, 400);
+      });
+      watchObserver.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) { watchObserver = null; }
   }
 
   function fillValue(input, value) {
@@ -3744,27 +3916,36 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   // 自动填写：HTTPS 顶层页、或与顶层同主域的 iframe（DESIGN 6.3 / 4.8）。
+  var autoFillRunning = false;
+
   async function autoFill() {
-    var fields = findLoginForm();
-    setEntry(fields);                        // 细条与小钥匙只在识别到登录表单时出现
-    if (!fields) return;
-    // HTTP 页面与跨主域 iframe 只留入口，点小钥匙后才解锁与填写（DESIGN 4.10 / 6.3）。
-    if (!canAutoFillHere()) return;
+    if (autoFillRunning) return;
+    autoFillRunning = true;
+    try {
+      var fields = findLoginForm();
+      setEntry(fields);                      // 细条与小钥匙只在识别到登录表单时出现
+      if (!fields) { watchForLoginForm(); return; }
+      stopWatchForm();
+      // HTTP 页面与跨主域 iframe 只留入口，点小钥匙后才解锁与填写（DESIGN 4.10 / 6.3）。
+      if (!canAutoFillHere()) return;
 
-    var ok = await ensureDataQuiet();
-    if (!ok) { refreshUi(); return; }         // 未解锁：只留灰色入口
-    refreshUi();
-    if (neverSaved()) return;
+      var ok = await ensureDataQuiet();
+      if (!ok) { refreshUi(); return; }       // 未解锁：只留灰色入口
+      refreshUi();
+      if (neverSaved()) return;
 
-    applyStepUsername(fields);
-    var items = [];
-    try { items = matchingItems(); } catch (e) { items = []; }
-    if (!items.length) return;
-    if (items.length === 1) {
-      fillAccount(items[0], fields);
-      return;
+      applyStepUsername(fields);
+      var items = [];
+      try { items = matchingItems(); } catch (e) { items = []; }
+      if (!items.length) return;
+      if (items.length === 1) {
+        fillAccount(items[0], fields);
+        return;
+      }
+      openFly(items, fields);
+    } finally {
+      autoFillRunning = false;
     }
-    openFly(items, fields);
   }
 
   // ---------- 保存提示（跨页面暂存 60 秒，DESIGN 6.2） ----------
@@ -3819,7 +4000,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     if (!rec) return;
     if (rec.base !== siteBase()) return;           // 其他站点留下的记录，不在这里消费
     clearPending();
-    promptSave(rec);
+    // 已看不到登录表单（多半是登录成功），提示多留一会儿，方便确认结果后再保存。
+    promptSave(rec, findLoginForm() ? NEED_MS : 30000);
   }
 
   function onDocumentSubmit(e) {
@@ -3888,9 +4070,11 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     document.addEventListener('keydown', onKeydownCapture, true);
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange, true);
-    // 标签切回前台时立即重试一次（DESIGN 6.5）。
+    // 标签切回前台：先补一次表单识别（后台标签页没有布局尺寸，识别会失败），再按需重试同步。
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden || online) return;
+      if (document.hidden) return;
+      setTimeout(autoFill, 200);
+      if (online) return;
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
       syncNow();
     });
@@ -3906,6 +4090,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
     setTimeout(autoFill, 300);
     setTimeout(autoFill, 1800);
+    setTimeout(watchForLoginForm, 2500);     // 懒加载或浮层登录表单的兜底识别
     setTimeout(appearPending, 900);
   }
 

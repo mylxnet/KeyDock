@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 部署手册
 
-> 版本：v1.0.1（开发中） · by Mr lin
+> 版本：v1.0.2（开发中） · by Mr lin
 > 适用：飞牛 fnOS（x86_64）或任何支持 Docker 的 Linux；镜像为 `linux/amd64` 单二进制，基于 `scratch`，以 UID 10001 非 root 运行。
 
 部署目标是：一个 HTTPS 服务（默认端口 10086），管理后台与脚本分发都由它提供；数据只存在挂载目录里，容器可随时重建。
@@ -72,7 +72,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 ```yaml
 services:
   keydock:
-    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.1   # 自建镜像可改为 keydock:v1.0.1
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.2   # 自建镜像可改为 keydock:v1.0.2
     container_name: keydock
     platform: linux/amd64
     restart: unless-stopped
@@ -104,13 +104,13 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
   -p 10086:10086 \
   -v /vol1/1000/docker/keydock:/kd \
   -v /vol1/1000/docker/keydock-certs:/certs:ro \
-  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.1
+  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.0.2
 ```
 
 启动成功的日志形如：
 
 ```
-密钥坞启动: version=1.0.1 listen=:10086 root=/kd
+密钥坞启动: version=1.0.2 listen=:10086 root=/kd
 油猴脚本已打包: <字节数>
 ```
 
@@ -238,4 +238,4 @@ docker compose down            # 停止并删除容器
 
 ---
 
-v1.0.1 by Mr lin
+v1.0.2 by Mr lin

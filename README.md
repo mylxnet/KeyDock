@@ -1,12 +1,12 @@
 # 密钥坞 KeyDock
 
-> 版本：v1.0.1（开发中，尚未发布） · by Mr lin
+> 版本：v1.0.2（开发中，尚未发布） · by Mr lin
 
 自建的浏览器密码库：用油猴脚本替代浏览器自带密码管理，登录时提示保存、再次打开自动填写；所有数据在浏览器端加密后存到自己的 NAS（飞牛 fnOS + Docker），多台电脑、多种浏览器共用同一个密码库，服务端只保存密文。附带网页管理后台，用于导入 Edge 密码、管理账号、备份恢复。
 
 ## 当前状态
 
-- `VERSION` = `1.0.1`，功能开发到阶段 6（脚本离线缓存与离线解锁），脚本页面内界面已按确认的 demo 重做；阶段 7（打包发布、飞牛部署、九项验收）未完成。
+- `VERSION` = `1.0.2`，功能开发到阶段 6（脚本离线缓存与离线解锁），脚本页面内界面已按确认的 demo 重做；阶段 7（打包发布、飞牛部署、九项验收）未完成。
 - 本仓库暂无预编译包与 Release 产物，安装方式见下文「从源码构建」。
 - 版本流水、踩坑记录与待办见 [doc/PROJECT_STATE.md](doc/PROJECT_STATE.md)。
 
@@ -116,10 +116,10 @@ cd app && CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -X main.version=$(cat ../VERSION)" -o keydock ./cmd/keydock
 
 # 3) 或完整构建：先跑 Go 测试，再产出 linux/amd64 二进制与 Docker 镜像
-KEYDOCK_IMAGE=keydock:v1.0.1 bash scripts/build.sh
+KEYDOCK_IMAGE=keydock:v1.0.2 bash scripts/build.sh
 ```
 
-`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.0.1`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
+`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.0.2`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
 
 ## 测试
 
@@ -196,7 +196,7 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 **忘记主密码怎么办。**
 用初始化时保存的恢复密钥在解锁页重设主密码；重设会生成新的恢复密钥，旧的作废。没有恢复密钥则无法解密数据，只能从备份恢复并用备份对应的主密码解锁。
 
-## 已知限制（v1.0.1）
+## 已知限制（v1.0.2）
 
 - 单用户，一个密码库；不做多用户与共享。
 - 不提供密码生成器、密码健康检查、备注字段、手机端、自动提交登录、明文 CSV 导出。
@@ -210,6 +210,7 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 
 | 版本 | 日期 | 摘要 |
 |---|---|---|
+| v1.0.2 | 开发中（未发布） | 无 `<form>` 页面与弹窗登录可识别；注册/改密页排除；新标签页与首次解锁改为本地先行，填写不再等远端同步 |
 | v1.0.1 | 开发中（未发布） | 脚本页面内界面重做：顶部细条 + 灵动岛 + 小钥匙 + Edge 风格账号下拉；提示统一 1.2 秒 / 12 秒收回 |
 | v1.0.0 | 开发中（未发布） | 端到端加密密码库、管理后台、油猴脚本（表单识别/保存提示/自动填写/会话共享/离线缓存与补传）、设备与解锁记录、备份与恢复 |
 
@@ -226,4 +227,4 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 
 ---
 
-v1.0.1 by Mr lin
+v1.0.2 by Mr lin
