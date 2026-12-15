@@ -284,6 +284,9 @@
 
   // ---------- 本浏览器会话共享（DESIGN 4.5 方案 A） ----------
 
+  // 共享会话的最长复用时间：超过即要求重新输入主密码（与 kd_sess 有效期一致）。
+  var SESSION_MAX_AGE = 7 * 24 * 3600 * 1000;
+
   function readSession() {
     var raw = gmGet(SESSION_KEY);
     if (!raw) return null;
@@ -357,7 +360,10 @@
     // 没有本地快照（首次或清过缓存）：只能先问服务端再拉一次。
     if (!LAN_MODE) {
       var st = await gmStatus();
-      if (st === 'new') { clearSession(); return false; }
+      // 浏览器重启判定以「本地会话时间」为准：cookie 被跨站策略拦截时（Edge 默认可能拦
+      // 第三方 cookie），服务端会一直返回 new，若照旧清理会让每个标签页都要求重输主密码。
+      var age = Date.now() - (sess.at || 0);
+      if (st === 'new' && age > SESSION_MAX_AGE) { clearSession(); return false; }
       if (st === 'unknown') { markOffline(); return true; }
     }
     try {
@@ -1896,6 +1902,9 @@
     // 标签切回前台：先补一次表单识别（后台标签页没有布局尺寸，识别会失败），再按需重试同步。
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
+      // 切回前台先静默复用同浏览器的解锁状态：Edge 等浏览器会节流后台标签的定时器，
+      // 只靠 watchSession 的轮询会让人误以为「每个标签页都要输主密码」（v1.2.3）。
+      if (!(vault && vault.state === 'unlocked')) adoptForeignSession();
       setTimeout(autoFill, 200);
       if (online) return;
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
@@ -1917,6 +1926,10 @@
       setTimeout(autoFill, 600);
     }, 1500);
 
+    // 新标签页打开时先静默复用同浏览器的解锁状态，避免一进来显示灰钥匙（v1.2.3）。
+    if (!(vault && vault.state === 'unlocked')) {
+      setTimeout(function () { adoptForeignSession(); }, 0);
+    }
     setTimeout(autoFill, 300);
     setTimeout(autoFill, 1800);
     setTimeout(watchForLoginForm, 2500);     // 懒加载或浮层登录表单的兜底识别

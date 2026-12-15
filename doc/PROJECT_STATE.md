@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 版本：v1.2.2（`VERSION` 唯一来源）
+- 版本：v1.2.3（`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -27,6 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
+| v1.2.3 | 修复 Edge 跨标签共享失效：`kd_sess` 缺失不再丢弃会话（改按本地会话 7 天判断）、新标签页与切回前台静默复用 | 本轮改动，待提交 |
 | v1.2.2 | 继续修保存提示消失：单页/AJAX 登录路由变化不再 `uiHide()` 清掉提示、无 `<form>` 站点也能写入待保存记录 | 已发布 tag `v1.2.2`，镜像 `sha256:0db5ea70…`；实机验证「登录后岛不再消失、可正常保存」通过 |
 | v1.2.1 | 修复「保存提示弹出后页面跳转、密码来不及保存」：待保存记录改为用户明确选择后才删除、有效期 60 秒→10 分钟、支持跨站点恢复、`@run-at` 改 `document-end` 并启动即恢复 | 已发布 tag `v1.2.1`，镜像 `sha256:c4922740…` |
 | v1.2.0 | **正式版**：局域网免密模式完整交付（内网 http 双监听、内网版全站匹配免密、90 天令牌、epoch 吊销、内网后台纯 JS 加密后端、设置页两项脚本） | 已发布：tag `v1.2.0`，镜像 `sha256:0b5ca521…`，GitHub Release |
@@ -75,6 +76,7 @@
 | 测试中「浏览器没关却自动锁定」 | `adoptSession` 把 `/status` 请求失败（超时/服务重启/断网）与 `sess=new` 一律当成「浏览器已重开」，直接 `clearSession()`；`vault.sync()` 的网络错误也会 `lockLocal()` | 只有明确 `sess=new` 才清会话；请求失败与网络错误按离线处理（保留会话 + 用本地密文快照），退避重试补同步 | 判定条件要区分「确定失效」和「无法判定」，后者不能当成失效 |
 | 内网 http 打开后台直接白屏 | `app/web/shared/crypto.js` 在加载期要求 `crypto.subtle`，非安全上下文（http + 非 localhost）根本没有，构造时直接抛错 | 内网监听下把 `index.html` 的 `/shared/crypto.js` 换成 `/shared/crypto-pure.js`（noble 束 + 纯 JS 后端，由 `gen_userscript.sh` 产出并 embed），页面其余不变 | 换通道协议要连带检查「只在安全上下文可用」的浏览器 API |
 | 配了 `KD_LAN_LISTEN` 后服务起不来、内网打不开 | 内网 http 与 HTTPS 填了同一端口（10086），第二个监听绑定失败；当时把该失败当致命错误，进程直接退出 | 配置阶段校验端口不同并提示建议端口；内网端口先探测再启动，绑定失败只记 ERROR 跳过内网通道，`lan.enabled` 如实为 false | 一个端口只能承载一种协议；可选组件启动失败不能拖垮主服务 |
+| Edge 上另一标签页仍要输主密码、小钥匙灰色 | 浏览器跨站 cookie 策略拦掉 `kd_sess` 后 `/status` 恒返回 `sess=new`，`adoptSession()` 据此清掉 `kd.session`；另外后台标签被节流，`watchSession` 的 4 秒轮询迟迟不跑 | 会话判定改为按本地 `at` 是否超过 7 天；新标签页启动即静默复用；`visibilitychange` 切回时先复用再识别（v1.2.3） | 「浏览器重开」这类判定不要依赖单一 cookie 状态，跨站 cookie 在主流浏览器里默认就可能被拦；判定条件要有本地时间兜底 |
 | 单页/AJAX 登录后保存提示凭空消失 | 路由监听 `setInterval` 里无条件 `uiHide()`，URL 一变就把岛与内存中的 `uiSaveRec` 一起清掉，且之后不再调用 `appearPending` | 处于保存提示状态时只重新呈现提示、不销毁；重置「本页已提示」标记后重弹（v1.2.2） | 「页面跳转」不等于「整页刷新」：SPA 改 URL 也会触发清理逻辑，任何「导航即重置」的代码都要先判断是否有待处理的用户动作 |
 | 无 `<form>` 的 AJAX 登录页从不弹保存提示 | `captureFromEvent()` 先取 `target.closest('form')`，取不到就 `return`，而这类站点根本没有 form 元素 | 改用 `findLoginForm()` 的作用域判断（`contains` 包含关系），并保留按容器直接取密码框的兜底（v1.2.2） | 表单识别的放宽只改了「查找」，没同步改到「保存捕获」；同一能力的所有入口都要一起检查 |
 | 登录后保存提示一闪就没，密码存不下 | `maybePromptSave()` 弹出提示的同时 `clearPending()`，凭据只剩页面内存 `uiSaveRec`；页面一跳转，内存清空、存储也空，彻底丢失。另有三处加重：有效期仅 60 秒、要求新页面同主域、`@run-at document-idle` 注入过晚 | 删除时机后移到用户明确选择（保存/不保存/永不保存/关闭）；有效期延到 10 分钟；去掉同主域限制并按记录站点匹配；`@run-at` 提前到 `document-end` 且启动即恢复，同页只弹一次 | 「待处理记录」的生命周期必须由用户操作结束，不能由 UI 展示动作结束——把「显示」当成「消费」是最容易丢数据的写法 |
