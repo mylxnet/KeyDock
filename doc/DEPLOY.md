@@ -9,7 +9,7 @@
 
 - 一台常开的 NAS 或 Linux 主机，能运行 Docker / Docker Compose。
 - 一个域名，解析到这台主机（IPv4 或 IPv6 均可），并有一张覆盖该域名的证书。
-- 放行 10086/tcp：NAS 本机防火墙、路由器端口映射、IPv6 防火墙都要放行。
+- 放行对外端口（示例宿主机 `10000/tcp`，映射到容器 `10086`）：NAS 本机防火墙、路由器端口映射、IPv6 防火墙都要放行；内网通道的 `10087` 只需局域网内可达，**不要**在路由器上做外网映射。
 - 客户端浏览器已信任该证书（否则后台打不开、脚本也连不上接口）。
 
 ## 2. 目录与权限
@@ -62,7 +62,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 | `KD_LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARN` / `ERROR`，非法值拒绝启动 |
 | `KD_CERT_CHECK` | `6h` | 证书检查间隔，必须大于 0 |
 | `KD_TOKEN_TTL` | `168h` | 公网来源令牌有效期，必须不小于 `1m` |
-| `KD_LAN_LISTEN` | 不设置 | 内网 http 监听地址（如 `:10086`）；为空表示不启用内网免密通道 |
+| `KD_LAN_LISTEN` | 不设置 | 内网 http 监听地址（如 `:10087`，**必须与 `KD_LISTEN` 不同**）；为空表示不启用内网免密通道 |
 | `KD_LAN_TTL` | `2160h` | 内网来源令牌有效期（90 天），必须不小于 `1m` |
 | `KD_LAN_DOWNLOAD_ONLY_PRIVATE` | `1` | 内网版脚本是否只允许私网来源下载；只接受空、`0`、`1` |
 | `KD_LAN_MATCH` | 不设置 | 额外内网域名（逗号分隔），写进内网版脚本的 `@match` |
@@ -83,20 +83,42 @@ services:
     environment:
       TZ: Asia/Shanghai
       KD_ROOT: /kd
+      # 外网 HTTPS：容器内固定 10086，由 ports 映射到宿主机的对外端口
       KD_LISTEN: ":10086"
-      KD_PUBLIC_URL: "https://<你的NAS域名>:10086"
+      # 内网 HTTP：必须与 10086 不同；访问地址 http://<NAS 局域网 IP>:10087
+      KD_LAN_LISTEN: ":10087"
+      # 换成你真实使用的访问地址（含端口），决定脚本里注入的接口地址与 @connect
+      KD_PUBLIC_URL: "https://<你的NAS域名>:10000"
       KD_CERT: /certs/fullchain.pem
       KD_KEY: /certs/privkey.pem
       KD_LOG_LEVEL: INFO
-      # 内网免密通道：另开一个 HTTP 监听，端口必须与 KD_LISTEN 不同；不用时整行删掉
-      KD_LAN_LISTEN: ":10087"
+      # 可选：内网令牌有效期（默认 2160h = 90 天）、内网版脚本仅私网可下载（默认 1）
+      # KD_LAN_TTL: "2160h"
+      # KD_LAN_DOWNLOAD_ONLY_PRIVATE: "1"
     ports:
-      - "10086:10086"
-      - "10087:10087"
+      - "10000:10086"   # 外网：宿主机 10000 -> 容器 10086
+      - "10087:10087"   # 内网 http：左右两侧都写 10087
     volumes:
-      - /vol1/1000/docker/keydock:/kd
-      - /vol1/1000/docker/keydock-certs:/certs:ro
+      - type: bind
+        source: ./keydock-data
+        target: /kd
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./certs/fullchain.pem
+        target: /certs/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./certs/privkey.pem
+        target: /certs/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false
 ```
+
+上面这份全部是写死的值，**不需要 `.env`**。只有你想用 `${变量}` 写法时才需要在 compose 同目录建 `.env`（属可选），可填的键是 `KD_PUBLIC_URL`、`KEYDOCK_PORT`（宿主机对外端口）、`KEYDOCK_LAN_PORT`（宿主机内网端口）、`KEYDOCK_CERT_DIR`。
 
 ```bash
 docker compose up -d
@@ -109,11 +131,12 @@ docker compose logs -f keydock
 
 ```bash
 docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
-  -e TZ=Asia/Shanghai -e KD_ROOT=/kd -e KD_PUBLIC_URL="https://<你的NAS域名>:10086" \
+  -e TZ=Asia/Shanghai -e KD_ROOT=/kd -e KD_PUBLIC_URL="https://<你的NAS域名>:10000" \
   -e KD_LAN_LISTEN=":10087" \
-  -p 10086:10086 -p 10087:10087 \
-  -v /vol1/1000/docker/keydock:/kd \
-  -v /vol1/1000/docker/keydock-certs:/certs:ro \
+  -p 10000:10086 -p 10087:10087 \
+  -v $(pwd)/keydock-data:/kd \
+  -v $(pwd)/certs/fullchain.pem:/certs/fullchain.pem:ro \
+  -v $(pwd)/certs/privkey.pem:/certs/privkey.pem:ro \
   registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0
 ```
 
@@ -128,7 +151,7 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
 验证（在任何能访问该主机的机器上）：
 
 ```bash
-curl -k https://<你的NAS域名>:10086/api/v1/status
+curl -k https://<你的NAS域名>:10000/api/v1/status
 # 期望：{"inited":false,...,"lan":{"enabled":true,...}}，初始化后 inited 变 true
 
 curl http://192.168.1.10:10087/api/v1/status        # 内网 http 通道
@@ -137,7 +160,7 @@ curl http://192.168.1.10:10087/keydock.lan.user.js  # 内网版脚本（公网�
 
 ## 6. 首次初始化
 
-1. 浏览器打开 `https://<你的NAS域名>:10086`。
+1. 浏览器打开 `https://<你的NAS域名>:10000`（端口按你的映射，容器内固定 10086）。
 2. 设置主密码（两次）。PBKDF2 迭代 60 万次，客户端上可能要一两秒。
 3. 界面显示恢复密钥（30 个 Base32 字符，分 6 组 × 5 位）：**打印或抄写并离线保存**，勾选「我已离线保存」后才能继续（只显示这一次）。
 4. 进入后台后在「导入」页导入 Edge 导出的 CSV，处理重复项，完成后删除本地 CSV。
@@ -148,7 +171,7 @@ curl http://192.168.1.10:10087/keydock.lan.user.js  # 内网版脚本（公网�
 ## 7. 客户端（油猴脚本）
 
 1. 每台电脑安装 Tampermonkey（同一浏览器只保留一个脚本管理器，不要与暴力猴同时装同名脚本）。
-2. 打开 `https://<你的NAS域名>:10086/keydock.user.js`，在脚本管理器里确认安装。
+2. 打开 `https://<你的NAS域名>:10000/keydock.user.js`，在脚本管理器里确认安装。
 3. 打开任意网站的登录页，首次填写时输入主密码解锁；浏览器开着期间所有标签页与 iframe 共享解锁状态。
 4. 升级脚本：服务端脚本内容带版本号，`VERSION` 升版并重新构建部署后，脚本管理器会通过 `/keydock.meta.js` 提示更新，覆盖安装即可。
 
@@ -156,8 +179,8 @@ curl http://192.168.1.10:10087/keydock.lan.user.js  # 内网版脚本（公网�
 
 ### 内网版脚本（v1.1.0，可选）
 
-1. 容器设置了 `KD_LAN_LISTEN` 后，在**内网**打开 `http://<NAS的局域网IP>:10086`，顶栏会显示「内网免密模式」。
-2. 进入「设置 → 油猴脚本」，点「安装内网版」；地址形如 `http://192.168.1.10:10086/keydock.lan.user.js`。
+1. 容器设置了 `KD_LAN_LISTEN` 后，在**内网**打开 `http://<NAS的局域网IP>:10087`，顶栏会显示「内网免密模式」。
+2. 进入「设置 → 油猴脚本」，点「安装内网版」；地址形如 `http://192.168.1.10:10087/keydock.lan.user.js`。
 3. 内网版首次使用仍需输入一次主密码，之后令牌 90 天并自动续签，刷新、重开浏览器、重启 NAS 都不用再输。
 4. 内网版与公网版可以同时安装：内网版只匹配私网地址，公网版 `@exclude` 私网地址，两者会话分开存储。
 5. 想立刻让所有内网设备重新输主密码：设置页点「吊销内网会话」。
