@@ -809,7 +809,7 @@
   // ---------- 导入页（浏览器导出的密码 CSV） ----------
 
   var IMP_ACT = { keep: '保留现有', over: '用 CSV 覆盖', both: '两个都保留' };
-  var IMP_STL = { new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复' };
+  var IMP_STL = { new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复', skip: '非登录项' };
 
   function importCounted(r) {
     return r.on && (r.st === 'new' || (r.st === 'dup' && r.act !== 'keep'));
@@ -822,12 +822,14 @@
   }
 
   function renderImportPage(main) {
-    main.innerHTML = '<div class="page"><h2>导入浏览器密码</h2>' +
+    main.innerHTML = '<div class="page"><h2>导入密码</h2>' +
       '<div class="sec" id="impA"><div class="drop" id="drop">' +
-      '把浏览器导出的 CSV 拖到这里，或 <button class="lnk" id="pickFile" type="button">选择文件</button>' +
+      '把浏览器或密码管理器导出的 CSV 拖到这里，或 <button class="lnk" id="pickFile" type="button">选择文件</button>' +
       '<input type="file" id="fi" accept=".csv" class="hide">' +
       '<div class="note" id="dropNote">Chrome / Edge：设置 → 密码 → 导出密码；' +
-      'Firefox：设置 → 隐私与安全 → 已保存的登录信息 → 导出。文件只在浏览器里读取和加密。</div>' +
+      'Firefox：设置 → 隐私与安全 → 已保存的登录信息 → 导出；' +
+      'Bitwarden、LastPass、KeePassXC、1Password、Dashlane 等：在各自的导出菜单里选 CSV。' +
+      '文件只在浏览器里读取和加密。</div>' +
       '</div><div id="fierr"></div></div>' +
       '<div id="impB"></div></div>';
 
@@ -879,17 +881,30 @@
     if (preview) preview.innerHTML = '';
   }
 
-  // 选择文件后立即校验：后缀、大小、表头、条数；错误不等到点击导入。
+  // 选择文件后立即校验：后缀、大小、编码、表头、条数；错误不等到点击导入。
   function readImportFile(file) {
     if (!file) return;
     if (!/\.csv$/i.test(file.name || '')) { showImportError('请选择 .csv 文件'); return; }
     if (file.size > 20 * 1024 * 1024) { showImportError('文件超过 20 MB'); return; }
     var reader = new root.FileReader();
     reader.onload = function () {
-      parseImportText(String(reader.result || '').replace(/^\uFEFF/, ''), file.name);
+      var text = decodeImport(reader.result || new ArrayBuffer(0)).replace(/^\uFEFF/, '');
+      parseImportText(text, file.name);
     };
     reader.onerror = function () { showImportError('读取文件失败'); };
-    reader.readAsText(file, 'utf-8');
+    reader.readAsArrayBuffer(file);
+  }
+
+  // 各管理器导出的 CSV 都是 UTF-8；但经 Excel 另存后中文 Windows 下会是 GBK。
+  // 先严格按 UTF-8 解码，失败再按 GB18030 解码，两者都不行时退回宽松 UTF-8。
+  function decodeImport(buf) {
+    var bytes = new Uint8Array(buf);
+    try {
+      return new root.TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (e) {
+      try { return new root.TextDecoder('gb18030').decode(bytes); } catch (e2) { /* 继续兜底 */ }
+    }
+    return new root.TextDecoder('utf-8').decode(bytes);
   }
 
   function parseImportText(text, fname) {
@@ -904,7 +919,7 @@
       showImportError(e && e.message ? e.message : '无法解析 CSV 文件');
       return;
     }
-    imp = { fname: parsed.fname, rows: parsed.rows };
+    imp = { fname: parsed.fname, rows: parsed.rows, dropped: parsed.dropped };
     var box = $('#fierr');
     if (box) box.innerHTML = '';
     renderImportPreview();
@@ -926,10 +941,22 @@
         }).join('') + '</select>';
     }
 
+    // 备注、TOTP、分组没有对应字段，明确告知忽略了多少条，不静默丢数据。
+    var drop = imp.dropped || {};
+    var dropParts = [];
+    if (drop.note) dropParts.push('备注 ' + drop.note + ' 条');
+    if (drop.totp) dropParts.push('TOTP ' + drop.totp + ' 条');
+    if (drop.folder) dropParts.push('分组 ' + drop.folder + ' 个');
+    var dropHtml = dropParts.length
+      ? '<div class="note" id="impDrop">已忽略：' + dropParts.join('、') +
+        '（本系统只保存名称、网址、用户名、密码）</div>'
+      : '';
+
     var rowsHtml = R.map(function (r) {
       var statusText = r.st === 'bad' ? (r.url ? '缺少密码' : '网址无效') : IMP_STL[r.st];
       var statusTitle = r.st === 'fdup'
         ? ' title="同一账号在文件里出现多次，只导入靠后的一行"' : '';
+      if (r.st === 'skip') statusTitle = ' title="笔记、信用卡、身份等条目，本系统只保存账号密码"';
       var nameCell = r.title ? esc(r.title) : '<span class="mut">—</span>';
       var userCell = r.user ? esc(r.user) : '<span class="mut">—</span>';
       var ops = r.st === 'dup'
@@ -956,12 +983,14 @@
       '<span><span class="st same">完全相同</span> ' + count('same') + '</span>' +
       '<span><span class="st fdup">文件内重复</span> ' + count('fdup') + '</span>' +
       '<span><span class="st bad">无法导入</span> ' + count('bad') + '</span>' +
+      (count('skip') ? '<span><span class="st skip">非登录项</span> ' + count('skip') + '</span>' : '') +
       '<span class="sp"></span>' + dupAll + '</div>' +
       '<div class="tblwrap" id="impTblwrap"><table><colgroup><col><col><col><col><col><col></colgroup>' +
       '<thead><tr><th><input type="checkbox" id="ca"></th><th>名称</th><th>网址</th>' +
       '<th>用户名</th><th>状态</th><th>处理</th></tr></thead>' +
       '<tbody>' + rowsHtml + '</tbody></table></div>' +
       '<div class="note" id="impNote">「用 CSV 覆盖」时旧密码进入历史版本；「两个都保留」会另存为一个新账号。</div>' +
+      dropHtml +
       '<div class="row end" id="impActions"><span class="mut" id="selc"></span>' +
       '<button class="btn" id="cancelImp" type="button">取消</button>' +
       '<button class="btn pri" id="go" type="button">加密并导入</button></div>' +

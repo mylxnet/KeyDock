@@ -177,6 +177,7 @@ td.ops .btn { margin-left: 4px; }
 .st.same { background: var(--k-sub); color: var(--k-faint); }
 .st.fdup { background: var(--k-sub); color: var(--k-warn); }
 .st.bad { background: var(--k-danger-bg); color: var(--k-danger); }
+.st.skip { background: var(--k-sub); color: var(--k-faint); }
 
 /* 弹窗 */
 .mask { position: fixed; inset: 0; background: rgba(8, 16, 15, .45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }

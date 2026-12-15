@@ -3,6 +3,34 @@
 版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.1.0 by Mr lin`）。
 每个版本按「新增 / 优化 / 修复 / 调整」分类，条目后括号内为对应提交。
 
+## v1.3.0（2026-12-15）
+
+导入页从「浏览器导出的 CSV」扩到「主流密码管理器导出的 CSV」，并补上文件编码兜底。
+
+### 新增
+
+- 表头别名适配：网址（`url` / `login_uri` / `uri` / `website`）、用户名（`username` / `login_username` / `login` / `user`）、密码（`password` / `login_password` / `pass`）、标题（`name` / `title`）；可直接导入 Bitwarden、LastPass、KeePassXC、1Password、Apple 密码、Dashlane、NordPass、RoboForm 的 CSV 导出
+- 补回标题列：KeePassXC、1Password、Apple 密码、Dashlane 之前只能落到主机名，现在按各自的 Title / title 列取名
+- 新增「非登录项」状态：Bitwarden 导出的安全笔记、信用卡、身份（type 2 / 3 / 4）标为跳过，不再混进「无法导入」
+- Bitwarden 的 `login_uri` 支持逗号分隔的多个网址，自动取第一个有效网址
+- 预览底部提示被忽略的字段条数，例如「已忽略：备注 132 条、TOTP 47 条、分组 12 个」
+- 文件读取改为二进制 + 编码兜底：先严格按 UTF-8 解码，失败再按 GB18030 重解，避免 Excel 另存的 CSV 整份乱码
+
+### 调整
+
+- 导入页标题改为「导入密码」，说明补充各密码管理器的导出入口
+- 表头错误提示改为列出可用的候选列名，并回显当前表头原文
+- 新增 `.st.skip` 状态样式（灰底）
+
+### 不变
+
+- 备注、TOTP、分组不入库：条目模型仍只有名称、网址、用户名、密码、分组四项
+- 服务端、数据库、同步协议零改动；`accept`、20 MB 上限、10,000 条上限、new/dup/same/fdup/bad 判定均未改
+
+### 验证
+
+- `node --test test/` 84 通过（新增 Bitwarden、KeePassXC、1Password、Apple 密码、LastPass、Dashlane、RoboForm、别名优先级、type 非数字、无忽略列共 9 组用例）
+
 ## v1.2.4（2026-12-15）
 
 导入页从「只认 Edge」改为兼容主流浏览器，并清掉演示用的假数据。
