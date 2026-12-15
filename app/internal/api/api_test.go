@@ -263,6 +263,9 @@ func TestStaticFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("icon.svg 状态码 = %d", rec.Code)
 	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache, must-revalidate" {
+		t.Fatalf("静态资源 Cache-Control = %q，升级后可能沿用旧副本", got)
+	}
 	body, _ := io.ReadAll(rec.Body)
 	if string(body) != "<svg></svg>" {
 		t.Fatalf("icon.svg 内容不符: %q", string(body))

@@ -16,6 +16,8 @@
  *     RoboForm（Url,Name,Login,Password,Note,Folder）。
  *   必需列只有网址、用户名、密码；标题列可缺省（界面用主机名兜底）。
  *   备注、TOTP、分组在当前条目模型里没有落点：识别但不入库，只统计条数供界面提示。
+ *   源文件里已损坏的数据（字段含替换字符 U+FFFD，或用户名是科学计数法）单独标 broken：
+ *   原始值在更早的环节就已丢失，导入侧无法恢复。
  *
  * 解析规则与 prototype/index.html 的 csvRows / parseCSV 一致：
  *   - 逗号分列；双引号包裹的字段可含逗号、换行；"" 转义为 "；
@@ -137,6 +139,18 @@
     return s;
   }
 
+  // 源文件里已经损坏的数据，导入侧无法恢复原值：
+  //   - 替换字符 U+FFFD：原始字节在更早的环节被按错误编码解码后，又被存成了 UTF-8；
+  //   - 科学计数法的用户名：曾被表格软件按数值保存，15 位以后的精度永久丢失。
+  var SCI_USER = /^\d+(\.\d+)?[eE][+-]?\d+$/;
+
+  function isBrokenRecord(v) {
+    if (String(v.title).indexOf('\uFFFD') >= 0) return true;
+    if (String(v.user).indexOf('\uFFFD') >= 0) return true;
+    if (String(v.pw).indexOf('\uFFFD') >= 0) return true;
+    return SCI_USER.test(String(v.user).trim());
+  }
+
   /**
    * 解析并分类各浏览器 / 密码管理器导出的密码 CSV。
    * @param {string} text CSV 全文（调用方已去 BOM；本函数也兼容去除）
@@ -210,6 +224,11 @@
       // 与 prototype 一致：只有小写 http://、https:// 开头才算有效网址。
       if (!/^https?:\/\//.test(v.url) || !v.pw) {
         v.st = 'bad';
+        continue;
+      }
+      // 源文件已损坏的行直接标出，不参与去重与新旧比对。
+      if (isBrokenRecord(v)) {
+        v.st = 'broken';
         continue;
       }
       var host = hostOf(v.url);

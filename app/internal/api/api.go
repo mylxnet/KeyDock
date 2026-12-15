@@ -238,6 +238,9 @@ func (h *handler) static(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 GET")
 		return
 	}
+	// 静态资源随镜像更新（embed.FS 没有修改时间，也就没有 ETag），
+	// 禁止浏览器沿用旧副本，避免升级后页面还在跑上一版 JS / CSS。
+	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 	h.files.ServeHTTP(w, r)
 }
 

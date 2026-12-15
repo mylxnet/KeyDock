@@ -268,3 +268,35 @@ test('没有备注 / TOTP / 分组列时忽略统计全为 0', () => {
   const res = parse('name,url,username,password\n站点,https://a.example.com/,u,p\n');
   assert.deepEqual(res.dropped, { note: 0, totp: 0, folder: 0 });
 });
+
+test('源文件已损坏：替换字符 U+FFFD 标为 broken 且默认不导入', () => {
+  const csv = 'name,url,username,password\n' +
+    '站点A,https://a.example.com/,\uFFFD\uFFFD\uFFFD\uFFFD,p1\n' +
+    '\uFFFD\uFFFD,https://b.example.com/,u2,p2\n' +
+    '站点C,https://c.example.com/,u3,p\uFFFD\n' +
+    '站点D,https://d.example.com/,u4,p4\n';
+  const res = parse(csv);
+  assert.deepEqual(res.rows.map((r) => r.st), ['broken', 'broken', 'broken', 'new']);
+  assert.equal(res.rows[0].on, false);
+  assert.equal(res.rows[3].on, true);
+});
+
+test('源文件已损坏：科学计数法用户名标为 broken，正常长数字不误判', () => {
+  const csv = 'name,url,username,password\n' +
+    'A,https://a.example.com/,6.23E+12,p1\n' +
+    'B,https://b.example.com/,6.23e11,p2\n' +
+    'C,https://c.example.com/,6230000000000,p3\n' +
+    'D,https://d.example.com/,user_623,p4\n';
+  const res = parse(csv);
+  assert.deepEqual(res.rows.map((r) => r.st), ['broken', 'broken', 'new', 'new']);
+  assert.equal(res.rows[2].on, true);
+});
+
+test('broken 行不参与文件内重复判定', () => {
+  const csv = 'url,username,password\n' +
+    'https://login.taobao.com/,alice,p1\n' +
+    'https://www.taobao.com/,6.23E+12,p2\n';
+  const res = parse(csv);
+  // 靠后的 broken 行不进入去重集合，靠前的正常行应判为 new 而不是 fdup。
+  assert.deepEqual(res.rows.map((r) => r.st), ['new', 'broken']);
+});

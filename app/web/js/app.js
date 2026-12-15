@@ -809,7 +809,10 @@
   // ---------- 导入页（浏览器导出的密码 CSV） ----------
 
   var IMP_ACT = { keep: '保留现有', over: '用 CSV 覆盖', both: '两个都保留' };
-  var IMP_STL = { new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复', skip: '非登录项' };
+  var IMP_STL = {
+    new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复',
+    skip: '非登录项', broken: '已损坏'
+  };
 
   function importCounted(r) {
     return r.on && (r.st === 'new' || (r.st === 'dup' && r.act !== 'keep'));
@@ -888,26 +891,28 @@
     if (file.size > 20 * 1024 * 1024) { showImportError('文件超过 20 MB'); return; }
     var reader = new root.FileReader();
     reader.onload = function () {
-      var text = decodeImport(reader.result || new ArrayBuffer(0)).replace(/^\uFEFF/, '');
-      parseImportText(text, file.name);
+      var dec = decodeImport(reader.result || new ArrayBuffer(0));
+      parseImportText(String(dec.text || '').replace(/^\uFEFF/, ''), file.name, dec.enc);
     };
     reader.onerror = function () { showImportError('读取文件失败'); };
     reader.readAsArrayBuffer(file);
   }
 
   // 各管理器导出的 CSV 都是 UTF-8；但经 Excel 另存后中文 Windows 下会是 GBK。
-  // 先严格按 UTF-8 解码，失败再按 GB18030 解码，两者都不行时退回宽松 UTF-8。
+  // 先严格按 UTF-8 解码，失败再按 GB18030 解码；返回实际使用的编码供预览页显示。
   function decodeImport(buf) {
     var bytes = new Uint8Array(buf);
     try {
-      return new root.TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return { text: new root.TextDecoder('utf-8', { fatal: true }).decode(bytes), enc: 'UTF-8' };
     } catch (e) {
-      try { return new root.TextDecoder('gb18030').decode(bytes); } catch (e2) { /* 继续兜底 */ }
+      try {
+        return { text: new root.TextDecoder('gb18030').decode(bytes), enc: 'GB18030' };
+      } catch (e2) { /* 继续兜底 */ }
     }
-    return new root.TextDecoder('utf-8').decode(bytes);
+    return { text: new root.TextDecoder('utf-8').decode(bytes), enc: 'UTF-8（含无法识别字节）' };
   }
 
-  function parseImportText(text, fname) {
+  function parseImportText(text, fname, enc) {
     if (!Csv || typeof Csv.parse !== 'function') {
       showImportError('导入模块未加载，请刷新页面');
       return;
@@ -919,7 +924,7 @@
       showImportError(e && e.message ? e.message : '无法解析 CSV 文件');
       return;
     }
-    imp = { fname: parsed.fname, rows: parsed.rows, dropped: parsed.dropped };
+    imp = { fname: parsed.fname, rows: parsed.rows, dropped: parsed.dropped, enc: enc || '' };
     var box = $('#fierr');
     if (box) box.innerHTML = '';
     renderImportPreview();
@@ -946,10 +951,18 @@
     var dropParts = [];
     if (drop.note) dropParts.push('备注 ' + drop.note + ' 条');
     if (drop.totp) dropParts.push('TOTP ' + drop.totp + ' 条');
-    if (drop.folder) dropParts.push('分组 ' + drop.folder + ' 个');
+    if (drop.folder) dropParts.push('分组 ' + drop.folder + ' 条');
     var dropHtml = dropParts.length
       ? '<div class="note" id="impDrop">已忽略：' + dropParts.join('、') +
         '（本系统只保存名称、网址、用户名、密码）</div>'
+      : '';
+
+    // 源文件里已损坏的数据（乱码替换字符、被表格软件存成科学计数法的数字）单独提示。
+    var brokenCount = count('broken');
+    var brokenHtml = brokenCount
+      ? '<div class="note" id="impBroken">有 ' + brokenCount +
+        ' 行在源文件里已经损坏（乱码或科学计数法），原值无法恢复，已默认不导入；' +
+        '请回 KeePass 等源工具核对这些账号。</div>'
       : '';
 
     var rowsHtml = R.map(function (r) {
@@ -957,6 +970,7 @@
       var statusTitle = r.st === 'fdup'
         ? ' title="同一账号在文件里出现多次，只导入靠后的一行"' : '';
       if (r.st === 'skip') statusTitle = ' title="笔记、信用卡、身份等条目，本系统只保存账号密码"';
+      if (r.st === 'broken') statusTitle = ' title="源文件里是乱码或科学计数法，原始值已丢失，无法导入"';
       var nameCell = r.title ? esc(r.title) : '<span class="mut">—</span>';
       var userCell = r.user ? esc(r.user) : '<span class="mut">—</span>';
       var ops = r.st === 'dup'
@@ -976,7 +990,8 @@
     }).join('');
 
     var preview = $('#impB');
-    preview.innerHTML = '<div class="sec"><h3>预览：' + esc(imp.fname) + '</h3>' +
+    preview.innerHTML = '<div class="sec"><h3>预览：' + esc(imp.fname) +
+      (imp.enc ? ' <span class="mut">· 编码 ' + esc(imp.enc) + '</span>' : '') + '</h3>' +
       '<div class="row" id="impStats">' +
       '<span><span class="st new">新增</span> ' + count('new') + '</span>' +
       '<span><span class="st dup">密码不同</span> ' + dupCount + '</span>' +
@@ -984,12 +999,14 @@
       '<span><span class="st fdup">文件内重复</span> ' + count('fdup') + '</span>' +
       '<span><span class="st bad">无法导入</span> ' + count('bad') + '</span>' +
       (count('skip') ? '<span><span class="st skip">非登录项</span> ' + count('skip') + '</span>' : '') +
+      (brokenCount ? '<span><span class="st broken">已损坏</span> ' + brokenCount + '</span>' : '') +
       '<span class="sp"></span>' + dupAll + '</div>' +
       '<div class="tblwrap" id="impTblwrap"><table><colgroup><col><col><col><col><col><col></colgroup>' +
       '<thead><tr><th><input type="checkbox" id="ca"></th><th>名称</th><th>网址</th>' +
       '<th>用户名</th><th>状态</th><th>处理</th></tr></thead>' +
       '<tbody>' + rowsHtml + '</tbody></table></div>' +
       '<div class="note" id="impNote">「用 CSV 覆盖」时旧密码进入历史版本；「两个都保留」会另存为一个新账号。</div>' +
+      brokenHtml +
       dropHtml +
       '<div class="row end" id="impActions"><span class="mut" id="selc"></span>' +
       '<button class="btn" id="cancelImp" type="button">取消</button>' +
