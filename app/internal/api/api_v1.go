@@ -92,8 +92,6 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 		h.lanRevoke(w, r)
 	case "/lan":
 		h.lanInfo(w, r)
-	case "/lan/match":
-		h.lanMatchSave(w, r)
 	case "/logout":
 		h.logout(w, r)
 	case "/sessions/revoke-all":

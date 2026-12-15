@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -52,8 +51,7 @@ type LanConfig struct {
 	Enabled             bool          // 是否启用内网 http 监听
 	TTL                 time.Duration // 私网来源令牌有效期（KD_LAN_TTL）
 	DownloadOnlyPrivate bool          // 内网版脚本是否仅限私网来源下载
-	BaseURL             string        // 探测到的内网访问地址，如 http://192.168.1.10:10086
-	Port                string        // 内网监听端口，用于拼出当前来源的内网地址
+	BaseURL             string        // 探测到的内网访问地址，如 http://192.168.1.10:10087
 }
 
 // tokenTTLFor 按请求来源返回应签发的令牌有效期：私网来源用内网 TTL，其余用默认 TTL。
@@ -195,17 +193,10 @@ func (h *handler) lanStatus(r *http.Request) map[string]any {
 	}
 	info["private"] = lan.SourceIsPrivate(r)
 	info["ttlHours"] = int(h.deps.Lan.TTL / time.Hour)
-	// 只有私网来源才能确定内网地址：容器内的网卡枚举通常拿到的是容器地址，
-	// 拿去展示会误导，所以公网来源不猜地址，由前端提示改用内网 IP 打开。
+	// 只有私网来源才能确定内网地址：直接用当前访问地址（含宿主机映射端口），
+	// 容器内的网卡枚举拿到的是容器地址，拿去展示会误导。
 	if lan.SourceIsPrivate(r) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(r.Host); err == nil {
-			host = h
-		}
-		if h.deps.Lan.Port != "" {
-			host = net.JoinHostPort(host, h.deps.Lan.Port)
-		}
-		info["url"] = "http://" + host
+		info["url"] = "http://" + r.Host
 	}
 	return info
 }

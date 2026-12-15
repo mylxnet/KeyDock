@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 设计方案
 
-> 版本：v1.1.0（设计稿） · 日期：2026-12-15 · by Mr lin
+> 版本：v1.1.1（设计稿） · 日期：2026-12-15 · by Mr lin
 > 状态：已确认（2026-12-12，Step 2 完成）
 
 ## 0. 确认结果（2026-12-12）
@@ -452,7 +452,7 @@ services:
 
 | 项 | 内网版 | 公网版（现有） |
 |---|---|---|
-| `@match` | 私网段（`192.168.*`、`10.*`、`172.16-31.*`、`localhost`）+ 设置页填写的内网域名 | `*://*/*`，并 `@exclude` 上述私网段（生成时写死，不由用户改） |
+| `@match` | `*://*/*`（全站，家里也要登录外网网站） | `*://*/*`，并 `@exclude` 上述私网段（生成时写死，不由用户改） |
 | 会话存储键 | `kd.lan.session` | `kd.session` |
 | 会话过期 | 不设过期；`kd_sess` 失效也不清除 | 7 天 / cookie 校验 |
 | `/status` 校验 | 跳过 | 保留 |
@@ -466,7 +466,7 @@ services:
 
 ### 17.5 配置项
 
-`KD_LAN_LISTEN`（默认空＝关闭）、`KD_LAN_TTL`（默认 2160h）、`KD_LAN_DOWNLOAD_ONLY_PRIVATE`（默认开，仅私网来源可下载内网版）、`KD_LAN_MATCH`（可选，附加内网域名，逗号分隔）。
+`KD_LAN_LISTEN`（默认空＝关闭）、`KD_LAN_TTL`（默认 2160h）、`KD_LAN_DOWNLOAD_ONLY_PRIVATE`（默认开，仅私网来源可下载内网版）。
 
 ### 17.6 风险与护栏
 
@@ -496,11 +496,11 @@ services:
 | 双监听 | `main` 在 `KD_LAN_LISTEN` 非空时再起一个 `http.Server`，同一处理器；端口与 `KD_LISTEN` 相同则配置阶段拒绝启动；内网端口绑定失败只记 ERROR 并跳过内网通道，外网 HTTPS 不受影响；退出信号同时优雅关闭两个监听 |
 | 令牌分流 | `auth.IssueWithTTL` / `RefreshWithTTL`；`api.tokenTTLFor` 按来源返回 `KD_LAN_TTL` 或默认 TTL。`/init`、`/recover`、`/rekey/commit` 属一次性动作，仍用默认 TTL |
 | epoch | settings 键 `lan_epoch`；`GET /api/v1/lan/epoch` 免鉴权只返回整数，`POST /api/v1/lan/revoke` 需令牌。脚本把 epoch 存进会话对象的 `e` 字段，`adoptSession` 时不一致即清会话并要求重新输入主密码 |
-| 两份脚本 | 同一份模板由服务端按请求渲染：`__KD_NAME__` / `__KD_NS__` / `__KD_FILE__` / `__KD_META_MATCH__` / `__KD_LAN_MODE__`。私网段用同一条正则，公网版作 `@exclude`、内网版作 `@include`；正则同时含 `https`，避免私网 https 出现无脚本接管的空档 |
+| 两份脚本 | 同一份模板由服务端按请求渲染：`__KD_NAME__` / `__KD_NS__` / `__KD_FILE__` / `__KD_META_MATCH__` / `__KD_LAN_MODE__`。两份都 `@match *://*/*`（内网版 v1.1.1 起改为全站，v1.1.0 的私网段 `@include` 会让「在家登录外网网站」仍然无脚本接管），公网版额外 `@exclude` 私网段；按使用环境二选一安装 |
 | 内网版行为 | `kd.lan.session` 独立存储键、跳过 `/status`、`isSecure()` 直接为真（http 也自动填）、会话不设过期 |
 | 下载地址 | 私网来源按 `r.Host` 推导 `http://<host>`；公网来源用启动时探测的地址（`lan.DetectBaseURL`：监听地址写死私网 IP 则用之，否则取本机第一个私网 IPv4） |
 | 内网后台 | 内网监听下 `index.html` 里的 `/shared/crypto.js` 被替换为 `/shared/crypto-pure.js`（由 `gen_userscript.sh` 产出 noble 束 + `crypto-pure.js` 的拼接副本并 embed），页面其余部分不变；纯 JS PBKDF2 60 万次约 1.2 秒 |
-| 设置页 | 脚本区拆「公网版 / 内网版」两项并按来源显示可下载状态；内网域名输入存 settings 键 `lan_match_domains`，与 `KD_LAN_MATCH` 合并后写进 `@include`；「吊销内网会话」按钮；经内网 http 打开时顶栏显示「内网免密模式」 |
+| 设置页 | 脚本区拆「公网版 / 内网版」两项并按来源显示可下载状态（内网版仅私网来源可下载）；「吊销内网会话」按钮；经内网 http 打开时顶栏显示「内网免密模式」。v1.1.1 起移除内网域名输入与 `KD_LAN_MATCH`（内网版已全站匹配） |
 
 已知局限：吊销只作用于「下次启动脚本」，已打开的标签页仍持有内存中的库密钥；内网 http 为明文传输，同网段可抓包。
 
@@ -529,3 +529,4 @@ services:
 | 设计稿 | 2026-12-15 | v1.0.2：登录表单识别放宽——无 `<form>` 的 AJAX 页以「含文本输入框的最近容器」为作用域；密码框为硬条件；注册/改密页按 `new-password`、`confirm` 类字段与双密码框排除；「登录」字样只做排序加分；弹窗登录不限时观察（6.3） |
 | 设计稿 | 2026-12-15 | v1.0.2：新标签页恢复会话与首次解锁改为本地先行（本地密文快照优先、`/status` 与同步转后台），远端慢不再阻塞填写（6.5） |
 | 设计稿 | 2026-12-15 | v1.1.0 落地：实现第 17 节局域网免密模式（17.9 实现说明）——双监听与来源护栏、令牌按来源分流、epoch 吊销、内网版脚本与公网版 @exclude、内网后台纯 JS 加密后端、设置页两项脚本与吊销入口 |
+| 设计稿 | 2026-12-15 | v1.1.1：内网版改为全站 `@match`（在家也要登录外网网站），公网版保留私网 `@exclude`，两版按环境二选一；移除 `KD_LAN_MATCH` 与设置页内网域名输入；修正设置页内网地址显示（用访问 Host，不再拼接容器端口） |

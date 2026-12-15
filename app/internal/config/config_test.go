@@ -49,9 +49,6 @@ func TestLoadDefaults(t *testing.T) {
 	if !c.LanDownloadOnlyPrivate {
 		t.Fatal("内网版脚本默认只允许私网来源下载")
 	}
-	if len(c.LanMatch) != 0 {
-		t.Fatalf("默认 LanMatch 应为空: %v", c.LanMatch)
-	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -186,7 +183,6 @@ func TestLoadLanOptions(t *testing.T) {
 		"KD_LAN_LISTEN":                ":10087",
 		"KD_LAN_TTL":                   "720h",
 		"KD_LAN_DOWNLOAD_ONLY_PRIVATE": "0",
-		"KD_LAN_MATCH":                 "nas.lan, kd.home.lan ,",
 	}))
 	if err != nil {
 		t.Fatalf("Load 内网配置失败: %v", err)
@@ -199,9 +195,6 @@ func TestLoadLanOptions(t *testing.T) {
 	}
 	if c.LanDownloadOnlyPrivate {
 		t.Fatal("KD_LAN_DOWNLOAD_ONLY_PRIVATE=0 应关闭下载限制")
-	}
-	if len(c.LanMatch) != 2 || c.LanMatch[0] != "nas.lan" || c.LanMatch[1] != "kd.home.lan" {
-		t.Fatalf("LanMatch = %v", c.LanMatch)
 	}
 }
 

@@ -43,8 +43,7 @@ func newLanTestEnv(t *testing.T, onlyPrivate bool) *testEnv {
 			Enabled:             true,
 			TTL:                 2160 * time.Hour,
 			DownloadOnlyPrivate: onlyPrivate,
-			BaseURL:             "http://192.168.1.10:10086",
-			Port:                "10086",
+			BaseURL:             "http://192.168.1.10:10087",
 		},
 		LanUserJS: func(baseURL string) ([]byte, error) {
 			return []byte("// ==UserScript==\n// @name 内网版\n// ==/UserScript==\nBASE=" + baseURL + "\n"), nil
@@ -98,7 +97,7 @@ func TestLanUserJSDownload(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("放开限制后下载 = %d, 体=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "BASE=http://192.168.1.10:10086") {
+	if !strings.Contains(rec.Body.String(), "BASE=http://192.168.1.10:10087") {
 		t.Fatalf("公网下载应使用探测地址，实际=%s", rec.Body.String())
 	}
 

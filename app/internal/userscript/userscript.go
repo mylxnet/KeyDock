@@ -43,10 +43,9 @@ func PureCrypto() []byte {
 
 // Params 为脚本渲染参数。
 type Params struct {
-	BaseURL string   // 脚本访问的服务端地址（API_BASE 与下载/更新地址前缀）
-	Version string   // 版本号
-	LAN     bool     // 是否内网版（DESIGN 17.3）
-	Match   []string // 内网版额外域名（KD_LAN_MATCH），仅 LAN 为真时生效
+	BaseURL string // 脚本访问的服务端地址（API_BASE 与下载/更新地址前缀）
+	Version string // 版本号
+	LAN     bool   // 是否内网版（DESIGN 17.3）
 }
 
 // 私网地址匹配正则：192.168/16、10/8、172.16/12 与回环。
@@ -100,26 +99,16 @@ func boolLiteral(v bool) string {
 }
 
 // metaMatch 生成元数据里的匹配规则行（每行自带 "// " 前缀，可直接替换占位行）。
+//
+// 两份脚本覆盖同一批网站、按使用环境二选一安装（同一浏览器只装一份）：
+//   - 公网版：全站匹配，但排除私网地址，避免与内网版抢同一批内网站点；
+//   - 内网版：全站匹配，因为家里也可能登录外网网站，必须同样生效（DESIGN 17.3）。
 func metaMatch(p Params) string {
 	if !p.LAN {
 		return "@match        *://*/*\n" +
 			"// @exclude      " + privateURLRegex
 	}
-
-	lines := []string{
-		"@include      " + privateURLRegex,
-	}
-	for _, m := range p.Match {
-		m = strings.TrimSpace(m)
-		if m == "" {
-			continue
-		}
-		if !strings.Contains(m, "://") {
-			m = "http://" + m
-		}
-		lines = append(lines, "// @include      "+strings.TrimSuffix(m, "/")+"/*")
-	}
-	return strings.Join(lines, "\n")
+	return "@match        *://*/*"
 }
 
 func hostOf(publicURL string) string {

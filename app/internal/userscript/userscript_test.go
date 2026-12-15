@@ -18,30 +18,27 @@ func TestRender(t *testing.T) {
 	}
 }
 
-// TestRenderLAN 校验内网版元数据：私网段 @include、额外域名、独立名称与存储文件。
+// TestRenderLAN 校验内网版元数据：全站匹配、独立名称与存储文件。
 func TestRenderLAN(t *testing.T) {
 	tmpl := []byte("url=__KD_PUBLIC_URL__ host=__KD_HOST__ ver=__KD_VERSION__ " +
 		"name=__KD_NAME__ ns=__KD_NS__ file=__KD_FILE__ lan=__KD_LAN_MODE__\n// __KD_META_MATCH__")
 	out := string(Render(tmpl, Params{
-		BaseURL: "http://192.168.1.10:10086",
-		Version: "1.1.0",
+		BaseURL: "http://192.168.31.19:20000",
+		Version: "1.1.1",
 		LAN:     true,
-		Match:   []string{"nas.lan", "https://kd.lan:8443/"},
 	}))
 
 	for _, want := range []string{
-		"url=http://192.168.1.10:10086 host=192.168.1.10 ver=1.1.0",
+		"url=http://192.168.31.19:20000 host=192.168.31.19 ver=1.1.1",
 		"name=密钥坞 KeyDock 内网版 ns=keydock.lan file=keydock.lan lan=true",
-		"// @include      " + privateURLRegex,
-		"// @include      http://nas.lan/*",
-		"// @include      https://kd.lan:8443/*",
+		"// @match        *://*/*",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("内网版渲染缺少内容 %q，实际:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "@match        *://*/*") {
-		t.Fatal("内网版不应包含公网版的 *://*/* 匹配")
+	if strings.Contains(out, "@include") || strings.Contains(out, "@exclude") {
+		t.Fatalf("内网版应全站匹配，不应再有 @include/@exclude：\n%s", out)
 	}
 }
 

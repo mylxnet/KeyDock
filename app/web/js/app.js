@@ -1411,19 +1411,13 @@
       '<label>公网版</label><div class="row about-install">' +
       '<a class="btn pri" href="/keydock.user.js" target="_blank" rel="noopener">安装公网版</a>' +
       '<span class="mono note">' + esc(root.location.origin + '/keydock.user.js') + '</span>' +
-      '<div class="note">用外网 https 域名访问时使用；令牌 7 天，剩余不足 24 小时自动续签。</div>' +
+      '<div class="note">公司/外网使用；令牌 7 天，剩余不足 24 小时自动续签。与内网版二选一安装。</div>' +
       '</div>' +
       '<label>内网版</label><div class="row about-install">' +
       '<a class="btn" id="lanDl" href="#">安装内网版</a>' +
       '<span class="mono note" id="lanDlUrl"></span>' +
       '<div class="note" id="lanDlNote"></div>' +
       '</div>' +
-      '<label>内网域名</label><div class="row">' +
-      '<input id="lanMatch" class="wide" placeholder="可选，如 nas.lan；多个用逗号分隔">' +
-      '<button class="btn sm" id="lanMatchSave" type="button">保存</button>' +
-      '<span class="err" id="lanMatchErr"></span>' +
-      '</div>' +
-      '<label></label><div class="note">填写后用该域名访问内网时内网版脚本同样生效；只能填域名或域名:端口。</div>' +
       '<label>内网会话</label><div class="row">' +
       '<button class="btn sm" id="lanRevoke" type="button">吊销内网会话</button>' +
       '<span class="note" id="lanRevokeNote">吊销后所有内网版脚本下次打开都要重新输一次主密码。</span>' +
@@ -1476,8 +1470,6 @@
     var revoke = $('#lanRevoke');
     var revokeNote = $('#lanRevokeNote');
     var revokeErr = $('#lanRevokeErr');
-    var matchEl = $('#lanMatch');
-    var matchErr = $('#lanMatchErr');
     var base = (statusInfo && statusInfo.lan) || { enabled: false };
 
     function setDisabled(a) {
@@ -1501,8 +1493,8 @@
       setDisabled(false);
       dl.setAttribute('href', u);
       urlEl.textContent = u;
-      noteEl.textContent = '内网专用：令牌 90 天并自动续签，首次输一次主密码后长期免输；' +
-        '内网 http 为明文传输，勿在不可信网络使用。';
+      noteEl.textContent = '家里使用：匹配所有网站，令牌 90 天并自动续签，首次输一次主密码后长期免输；' +
+        '与公网版二选一安装（同一浏览器只装一份），内网 http 为明文传输，勿在不可信网络使用。';
     } else {
       setDisabled(true);
       urlEl.textContent = base.url || '';
@@ -1513,27 +1505,14 @@
 
     if (!base.enabled) {
       revoke.disabled = true;
-      matchEl.disabled = true;
-      $('#lanMatchSave').disabled = true;
     } else {
       api.call('GET', '/lan').then(function (info) {
         if (state.page !== 'settings' || !info) return;
-        matchEl.value = (info.match || []).join(', ');
         if (typeof info.epoch === 'number') {
           revokeNote.textContent = '吊销后所有内网版脚本下次打开都要重新输一次主密码（当前代次 ' + info.epoch + '）。';
         }
       }).catch(function () { /* 读取失败不影响其他设置项 */ });
     }
-
-    $('#lanMatchSave').addEventListener('click', function () {
-      matchErr.textContent = '';
-      var list = String(matchEl.value || '').split(',').map(function (s) { return s.trim(); })
-        .filter(function (s) { return !!s; });
-      api.call('POST', '/lan/match', { match: list }).then(function (res) {
-        matchEl.value = ((res && res.match) || []).join(', ');
-        toast('内网域名已保存');
-      }).catch(function (e) { matchErr.textContent = errorMessage(e); });
-    });
 
     revoke.addEventListener('click', function () {
       revokeErr.textContent = '';

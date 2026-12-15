@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -11,12 +10,6 @@ import (
 
 // lanEpochKey 为内网会话吊销代次在 settings 表中的键名。
 const lanEpochKey = "lan_epoch"
-
-// lanMatchKey 为设置页填写的内网域名在 settings 表中的键名（逗号分隔）。
-const lanMatchKey = "lan_match_domains"
-
-// lanHostPattern 限定内网域名允许的字符：主机名/域名（可带端口），避免注入到脚本 @include。
-var lanHostPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$`)
 
 // lanEpoch 读取当前内网会话代次；未设置或读取失败时按 0 处理。
 func (h *handler) lanEpoch() int64 {
@@ -89,75 +82,8 @@ func (h *handler) lanInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := h.lanStatus(r)
-	body["match"] = h.lanMatchDomains()
 	body["downloadOnlyPrivate"] = h.deps.Lan.DownloadOnlyPrivate
 	writeJSON(w, http.StatusOK, body)
-}
-
-// lanMatchDomains 读取设置页填写的内网域名列表。
-func (h *handler) lanMatchDomains() []string {
-	out := []string{}
-	if h.deps.Store == nil {
-		return out
-	}
-	v, ok, err := h.deps.Store.GetSetting(lanMatchKey)
-	if err != nil || !ok {
-		return out
-	}
-	for _, p := range strings.Split(v, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// lanMatchSave 保存内网域名：写进内网版脚本的 @match，供用域名访问内网的场景。
-func (h *handler) lanMatchSave(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "只支持 POST")
-		return
-	}
-	if !h.deps.Lan.Enabled {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "内网通道未启用")
-		return
-	}
-	if _, ok := h.authenticate(w, r); !ok {
-		return
-	}
-	var req struct {
-		Match []string `json:"match"`
-	}
-	if !h.decodeJSON(w, r, &req) {
-		return
-	}
-	if len(req.Match) > 8 {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "内网域名最多 8 个")
-		return
-	}
-	cleaned := make([]string, 0, len(req.Match))
-	for _, m := range req.Match {
-		m = strings.TrimSpace(m)
-		if m == "" {
-			continue
-		}
-		m = strings.TrimPrefix(strings.TrimPrefix(m, "http://"), "https://")
-		m = strings.TrimSuffix(m, "/")
-		if !lanHostPattern.MatchString(m) {
-			writeError(w, http.StatusBadRequest, "BAD_REQUEST", "内网域名格式非法："+m+"（只允许字母、数字、点、连字符，可带端口）")
-			return
-		}
-		cleaned = append(cleaned, m)
-	}
-	if h.deps.Store == nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "服务未就绪")
-		return
-	}
-	if err := h.deps.Store.SetSetting(lanMatchKey, strings.Join(cleaned, ",")); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "保存内网域名失败")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"match": cleaned})
 }
 
 // lanUserJS 输出内网版脚本（或元数据）。

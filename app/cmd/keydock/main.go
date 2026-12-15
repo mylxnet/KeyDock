@@ -176,23 +176,12 @@ func run() error {
 			TTL:                 cfg.LanTTL,
 			DownloadOnlyPrivate: cfg.LanDownloadOnlyPrivate,
 			BaseURL:             lan.DetectBaseURL(cfg.LanListen),
-			Port:                lan.ListenPort(cfg.LanListen),
 		},
 		LanUserJS: func(baseURL string) ([]byte, error) {
-			// 额外内网域名 = 环境变量 KD_LAN_MATCH + 设置页填写的域名。
-			matches := append([]string{}, cfg.LanMatch...)
-			if v, ok, err := st.GetSetting("lan_match_domains"); err == nil && ok {
-				for _, p := range strings.Split(v, ",") {
-					if p = strings.TrimSpace(p); p != "" {
-						matches = append(matches, p)
-					}
-				}
-			}
 			return userscript.Render(userscript.Raw(), userscript.Params{
 				BaseURL: baseURL,
 				Version: version,
 				LAN:     true,
-				Match:   matches,
 			}), nil
 		},
 		PureJS: userscript.PureCrypto(),

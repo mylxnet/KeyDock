@@ -24,10 +24,9 @@ type Config struct {
 
 	// 内网免密通道（DESIGN 第 17 节）：同一进程多开一个 HTTP 监听，
 	// 只接受私网来源；为空表示完全不启用，对公网通道零影响。
-	LanListen              string        // KD_LAN_LISTEN，默认 ""（关闭），如 ":10086"
+	LanListen              string        // KD_LAN_LISTEN，默认 ""（关闭），如 ":10087"
 	LanTTL                 time.Duration // KD_LAN_TTL，默认 2160h（90 天），须 ≥ 1m
 	LanDownloadOnlyPrivate bool          // KD_LAN_DOWNLOAD_ONLY_PRIVATE，默认 true
-	LanMatch               []string      // KD_LAN_MATCH，额外内网域名（逗号分隔，写进内网版 @include）
 }
 
 // LanEnabled 表示是否启用内网免密通道。
@@ -154,14 +153,6 @@ func Load(getenv func(string) string) (Config, error) {
 		c.LanDownloadOnlyPrivate = false
 	default:
 		return Config{}, fmt.Errorf("KD_LAN_DOWNLOAD_ONLY_PRIVATE 非法: %q（只允许空、0 或 1）", v)
-	}
-	if v := getenv("KD_LAN_MATCH"); v != "" {
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part != "" {
-				c.LanMatch = append(c.LanMatch, part)
-			}
-		}
 	}
 	// 内网通道是独立监听：同一个端口不能同时承载 HTTPS 与 HTTP，
 	// 端口相同时提前拒绝启动，避免部署后才在运行时绑定失败。

@@ -2334,8 +2334,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
 
   var API_BASE = '__KD_PUBLIC_URL__';
   var VERSION = '__KD_VERSION__';
-  // 内网版（DESIGN 17.3）：@include 私网段、会话不过期、http 页面也自动填。
-  // 值由服务端按下载请求注入 true / false。
+  // 内网版（DESIGN 17.3）：匹配所有网站、会话不过期、http 页面也自动填；
+  // 与公网版二选一安装（同一浏览器只装一份）。值由服务端按下载请求注入 true / false。
   var LAN_MODE = __KD_LAN_MODE__;
   var DEVICE_KEY = 'keydock.device';
   // 本浏览器会话内共享的解锁状态（VK + 令牌）；浏览器关闭后由 kd_sess 判定作废。
@@ -2392,7 +2392,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   function isSecure() {
-    // 内网版放宽：只有私网 http 站点会命中它的 @include，效率优先，一律允许自动填。
+    // 内网版放宽：它只在家里（内网环境）使用，效率优先，http 站点一律自动填。
     if (LAN_MODE) return true;
     return window.isSecureContext === true;
   }
