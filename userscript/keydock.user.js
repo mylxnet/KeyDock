@@ -12,7 +12,7 @@
 // @connect      __KD_HOST__
 // @downloadURL  __KD_PUBLIC_URL__/__KD_FILE__.user.js
 // @updateURL    __KD_PUBLIC_URL__/__KD_FILE__.meta.js
-// @run-at       document-idle
+// @run-at       document-end
 // ==/UserScript==
 
 // __KEYDOCK_BUNDLED_MODULES__
@@ -33,7 +33,7 @@
   var PENDING_KEY = 'kd.pending';
   // 分步登录第一步的用户名：5 分钟内有效（DESIGN 6.3）。
   var STEP_KEY = 'kd.step';
-  var PENDING_TTL = 60000;
+  var PENDING_TTL = 600000;
   var STEP_TTL = 5 * 60 * 1000;
   // 请求超时 5 秒判离线（DESIGN 6.5 / PROJECT 8）。
   var REQUEST_TIMEOUT = 5000;
@@ -809,6 +809,7 @@
     ui.syncBtn.addEventListener('click', syncFromUi);
     ui.saveBtn.addEventListener('click', doSave);
     ui.closeBtn.addEventListener('click', function () {
+      clearPending();                 // 用户主动关闭 = 放弃这次保存，避免每次加载反复弹
       uiSaveRec = null;
       uiSaveExisting = null;
       uiSaveHold = false;
@@ -1166,6 +1167,7 @@
           password: snap.password
         });
         clearStep();
+        clearPending();
         saveCacheSnapshot();
         refreshUi();
         uiToast(saved && saved.pending ? '已保存到本机' : '已保存');
@@ -1177,6 +1179,7 @@
 
   function doLater() {
     clearStep();
+    clearPending();
     uiSaveRec = null;
     uiSaveExisting = null;
     uiSaveHold = false;
@@ -1190,6 +1193,7 @@
     uiSaveRec = null;
     uiSaveExisting = null;
     uiSaveHold = false;
+    clearPending();
     (async function () {
       try { await vault.addNeverSave(base); } catch (e) { /* 失败也不影响本次选择 */ }
       clearStep();
@@ -1199,15 +1203,19 @@
 
   function promptSave(snap, stayMs) {
     if (!snap || !snap.password) return;
-    if (neverSaved()) return;
+    if (neverSaved(snap.base)) { clearPending(); return; }
 
     var items = [];
-    try { items = matchingItems(); } catch (e) { items = []; }
+    try { items = matchingItems(snap.base); } catch (e) { items = []; }
     var existing = null;
     for (var i = 0; i < items.length; i++) {
       if (String(items[i].username) === snap.username) { existing = items[i]; break; }
     }
-    if (existing && existing.password === snap.password) { clearStep(); return; } // 完全一致，不打扰
+    if (existing && existing.password === snap.password) {    // 完全一致，不打扰
+      clearStep();
+      clearPending();
+      return;
+    }
 
     ensureUi();
     uiClearTimers();
@@ -1395,22 +1403,23 @@
     try { return new URL(String(url)).hostname.toLowerCase(); } catch (e) { return ''; }
   }
 
-  function itemMatches(item) {
+  function itemMatches(item, base) {
     var h = itemHost(item.url);
     if (!h) return false;
-    return PSL.baseDomain(h) === siteBase();
+    return PSL.baseDomain(h) === (base || siteBase());
   }
 
-  function matchingItems() {
+  function matchingItems(base) {
     return vault.items().filter(function (it) {
-      return it && it.username && it.password && itemMatches(it);
+      return it && it.username && it.password && itemMatches(it, base);
     });
   }
 
-  function neverSaved() {
+  function neverSaved(base) {
     if (!vault || vault.state !== 'unlocked') return false;
+    var b = base || siteBase();
     var list = vault.neverSave();
-    return list.some(function (n) { return n.host === siteBase() || n.host === hostname(); });
+    return list.some(function (n) { return n.host === b || n.host === hostname(); });
   }
 
   // ---------- 分步登录（DESIGN 6.3） ----------
@@ -1701,7 +1710,10 @@
     }
   }
 
-  // ---------- 保存提示（跨页面暂存 60 秒，DESIGN 6.2） ----------
+  // ---------- 保存提示（跨页面暂存 10 分钟，DESIGN 6.2） ----------
+
+  // 本次页面已提示过的待保存记录时间戳：同一份记录只弹一次，避免反复打扰。
+  var pendingShownAt = 0;
 
   function readPending() {
     var raw = gmGet(PENDING_KEY);
@@ -1751,9 +1763,10 @@
     if (!vault || vault.state !== 'unlocked') return; // 锁定时保留待保存记录
     var rec = readPending();
     if (!rec) return;
-    if (rec.base !== siteBase()) return;           // 其他站点留下的记录，不在这里消费
-    clearPending();
-    // 已看不到登录表单（多半是登录成功），提示多留一会儿，方便确认结果后再保存。
+    if (pendingShownAt === rec.at) return;         // 同一份记录本页只弹一次
+    pendingShownAt = rec.at;
+    // 关键：这里不再 clearPending()。提示出现后页面可能马上跳转，记录要留给新页面接着弹；
+    // 只有用户点了「保存 / 不保存 / 永不保存 / 关闭」才清除（v1.2.1）。
     promptSave(rec, findLoginForm() ? NEED_MS : 30000);
   }
 
@@ -1886,6 +1899,9 @@
     setTimeout(autoFill, 300);
     setTimeout(autoFill, 1800);
     setTimeout(watchForLoginForm, 2500);     // 懒加载或浮层登录表单的兜底识别
+    // 页面一跳转就先把上一页留下的保存提示接上（v1.2.1：document-end 注入 + 立即恢复），
+    // 900ms 的那次兜底用于首次会话复用还没完成的场景。
+    appearPending();
     setTimeout(appearPending, 900);
     watchSession();                          // 其他标签页解锁后自动复用
   }
