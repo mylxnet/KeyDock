@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 部署手册
 
-> 版本：v1.1.1（已部署） · by Mr lin
+> 版本：v1.2.0（正式版） · by Mr lin
 > 适用：飞牛 fnOS（x86_64）或任何支持 Docker 的 Linux；镜像为 `linux/amd64` 单二进制，基于 `scratch`，以 UID 10001 非 root 运行。
 
 部署目标是：一个 HTTPS 服务（默认端口 10086），管理后台与脚本分发都由它提供；数据只存在挂载目录里，容器可随时重建。
@@ -75,7 +75,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 ```yaml
 services:
   keydock:
-    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0   # 自建镜像可改为 keydock:v1.1.0
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.2.0   # 自建镜像可改为 keydock:v1.2.0
     container_name: keydock
     platform: linux/amd64
     restart: unless-stopped
@@ -136,13 +136,13 @@ docker run -d --name keydock --restart unless-stopped --platform linux/amd64 \
   -v $(pwd)/keydock-data:/kd \
   -v $(pwd)/certs/fullchain.pem:/certs/fullchain.pem:ro \
   -v $(pwd)/certs/privkey.pem:/certs/privkey.pem:ro \
-  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.1.0
+  registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.2.0
 ```
 
 启动成功的日志形如：
 
 ```
-密钥坞启动: version=1.1.0 listen=:10086 root=/kd
+密钥坞启动: version=1.2.0 listen=:10086 root=/kd
 内网通道已启用: listen=:10087 ttl=2160h0m0s（探测地址 http://192.168.1.10:10087，容器内可能不准；实际以下内网访问地址为准）
 油猴脚本已打包: <字节数>
 ```
@@ -176,7 +176,7 @@ curl http://192.168.1.10:10087/keydock.lan.user.js  # 内网版脚本（公网�
 
 脚本的接口地址与 `@connect` 域名由服务端按 `KD_PUBLIC_URL` 注入，因此改域名后需要重新安装一次脚本。
 
-### 内网版脚本（v1.1.0，可选）
+### 内网版脚本（v1.2.0，可选）
 
 1. 容器设置了 `KD_LAN_LISTEN` 后，在**内网**打开 `http://<NAS的局域网IP>:10087`，顶栏会显示「内网免密模式」。
 2. 进入「设置 → 油猴脚本」，点「安装内网版」；地址形如 `http://192.168.1.10:10087/keydock.lan.user.js`。
@@ -283,4 +283,4 @@ docker compose down            # 停止并删除容器
 
 ---
 
-v1.1.0 by Mr lin
+v1.2.0 by Mr lin
