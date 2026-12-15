@@ -1,8 +1,13 @@
 /**
- * 密钥坞 KeyDock · Edge CSV 导入逻辑 shared/csv.js
+ * 密钥坞 KeyDock · 浏览器密码 CSV 导入逻辑 shared/csv.js
  *
  * 同一份文件供管理后台（<script>，得到 window.KDCsv）与 Node 测试（require）使用。
  * 纯逻辑模块：不访问 document / window.localStorage。
+ *
+ * 兼容的导出格式（按表头列名取字段，不依赖列顺序）：
+ *   - Chromium 系（Chrome / Edge / Brave / Vivaldi / Opera）：name,url,username,password[,note]
+ *   - Firefox：url,username,password,httpRealm,formActionOrigin,guid,timeCreated,...
+ *   必需列只有 url、username、password；name 可缺省（界面用主机名兜底）。
  *
  * 解析规则与 prototype/index.html 的 csvRows / parseCSV 一致：
  *   - 逗号分列；双引号包裹的字段可含逗号、换行；"" 转义为 "；
@@ -91,7 +96,7 @@
   }
 
   /**
-   * 解析并分类 Edge 导出的 CSV。
+   * 解析并分类浏览器导出的密码 CSV（Chromium 系与 Firefox）。
    * @param {string} text CSV 全文（调用方已去 BOM；本函数也兼容去除）
    * @param {string} fname 文件名，原样放入返回值
    * @param {Array<{url:string,username:string,password:string}>} existing 现有账号
@@ -119,7 +124,7 @@
     };
     if (ix.u < 0 || ix.us < 0 || ix.p < 0) {
       throw kdError('BAD_HEADER',
-        '不是 Edge 导出的密码文件：表头需要包含 name、url、username、password。当前表头：' +
+        '不是浏览器导出的密码文件：表头需包含 url、username、password（name 可选）。当前表头：' +
         rawHeader.map(function (s) { return String(s).trim(); }).join(', '));
     }
     if (rows.length > 10000) {

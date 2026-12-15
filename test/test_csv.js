@@ -83,6 +83,20 @@ test('表头缺少必需列抛 BAD_HEADER 并含当前表头原文', () => {
   assert.throws(() => parse('url,password\nhttps://a.example.com/,p1'), (e) => e.code === 'BAD_HEADER');
 });
 
+test('Firefox 导出的表头（带引号、无 name 列）可直接导入', () => {
+  const csv = '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"\n' +
+    '"https://example.com/login","u1","p1","","https://example.com","{g-1}","1700000000000","1700000000000","1700000000000"\n';
+  const res = parse(csv);
+  assert.equal(res.rows.length, 1);
+  const r = res.rows[0];
+  assert.equal(r.url, 'https://example.com/login');
+  assert.equal(r.user, 'u1');
+  assert.equal(r.pw, 'p1');
+  assert.equal(r.st, 'new');
+  assert.equal(r.on, true);
+  assert.equal(r.title, '');          // 无 name 列，界面用主机名兜底
+});
+
 test('空文件抛 BAD_FORMAT', () => {
   assert.throws(() => parse(''), (e) => e.code === 'BAD_FORMAT');
   assert.throws(() => parse('\uFEFF'), (e) => e.code === 'BAD_FORMAT');

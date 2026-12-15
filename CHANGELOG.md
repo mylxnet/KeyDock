@@ -3,6 +3,27 @@
 版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.1.0 by Mr lin`）。
 每个版本按「新增 / 优化 / 修复 / 调整」分类，条目后括号内为对应提交。
 
+## v1.2.4（2026-12-15）
+
+导入页从「只认 Edge」改为兼容主流浏览器，并清掉演示用的假数据。
+
+### 新增
+
+- 支持 Chromium 系（Chrome / Edge / Brave / Vivaldi / Opera）与 Firefox 导出的密码 CSV：表头只需 `url`、`username`、`password`，`name` 可缺省（列表用主机名兜底）；Firefox 的带引号表头与 `httpRealm`、`formActionOrigin` 等额外列自动忽略
+
+### 调整
+
+- 导入页标题改为「导入浏览器密码」，说明里分别给出 Chrome/Edge 与 Firefox 的导出路径
+- 表头错误提示改为「不是浏览器导出的密码文件：表头需包含 url、username、password（name 可选）」，不再点名 Edge
+
+### 移除
+
+- 删除导入页「用示例数据演示」按钮，以及内置的 10 条示例账号假数据（`SAMPLE` 常量）
+
+### 验证
+
+- `node --test test/` 75 通过（新增 Firefox 表头用例：带引号、无 name 列、含额外列）
+
 ## v1.2.3（2026-12-15）
 
 修复 Edge 上「一个标签页已解锁，另一个标签页仍要求输主密码、小钥匙是灰色」的跨标签共享失效。

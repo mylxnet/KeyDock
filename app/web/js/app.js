@@ -806,20 +806,7 @@
     });
   }
 
-  // ---------- 导入页（Edge CSV） ----------
-
-  // prototype/index.html 的示例数据原样保留；密码均为演示用假数据。
-  var SAMPLE = 'name,url,username,password,note\n' +
-    '淘宝,https://login.taobao.com/,mylxnet,Tb#2026safe,\n' +
-    '淘宝,https://login.taobao.com/,lin_shop,Shop2026!,\n' +
-    '京东,https://passport.jd.com/new/login.aspx,138****6621,Jd!new2026,\n' +
-    '知乎,https://www.zhihu.com/signin,mylxnet,Zh#old11,\n' +
-    '知乎,https://www.zhihu.com/signin,mylxnet,Zh#9981,\n' +
-    'GitHub,https://github.com/login,mylxnet,gh_new2026,\n' +
-    '百度,https://passport.baidu.com/,mylxnet,Bd2026@@,\n' +
-    '网易邮箱,https://mail.163.com/,mylxnet@163.com,Wy!7766,\n' +
-    ',https://broken.example/,,,\n' +
-    '腾讯云,https://cloud.tencent.com/login,100023456,Tx@cloud1,';
+  // ---------- 导入页（浏览器导出的密码 CSV） ----------
 
   var IMP_ACT = { keep: '保留现有', over: '用 CSV 覆盖', both: '两个都保留' };
   var IMP_STL = { new: '新增', dup: '密码不同', same: '完全相同', fdup: '文件内重复' };
@@ -835,17 +822,16 @@
   }
 
   function renderImportPage(main) {
-    main.innerHTML = '<div class="page"><h2>导入 Edge 密码</h2>' +
+    main.innerHTML = '<div class="page"><h2>导入浏览器密码</h2>' +
       '<div class="sec" id="impA"><div class="drop" id="drop">' +
-      '把 Edge 导出的 CSV 拖到这里，或 <button class="lnk" id="pickFile" type="button">选择文件</button>' +
+      '把浏览器导出的 CSV 拖到这里，或 <button class="lnk" id="pickFile" type="button">选择文件</button>' +
       '<input type="file" id="fi" accept=".csv" class="hide">' +
-      '<div class="note" id="dropNote">Edge：设置 → 密码 → 导出密码。文件只在浏览器里读取和加密。</div>' +
-      '<div class="row" id="demoRow"><button class="btn sm" id="demo" type="button">用示例数据演示</button></div>' +
+      '<div class="note" id="dropNote">Chrome / Edge：设置 → 密码 → 导出密码；' +
+      'Firefox：设置 → 隐私与安全 → 已保存的登录信息 → 导出。文件只在浏览器里读取和加密。</div>' +
       '</div><div id="fierr"></div></div>' +
       '<div id="impB"></div></div>';
 
     setStyle($('#dropNote'), { marginTop: '6px' });
-    setStyle($('#demoRow'), { marginTop: '10px' });
     setStyle($('#fierr'), { marginTop: '10px' });
 
     var dr = $('#drop');
@@ -870,10 +856,6 @@
       if (state.busy) return;
       readImportFile(e.target.files && e.target.files[0]);
       e.target.value = '';
-    });
-    $('#demo').addEventListener('click', function () {
-      if (state.busy) return;
-      parseImportText(SAMPLE, '示例.csv');
     });
 
     if (imp.rows && imp.rows.length) renderImportPreview();
@@ -1145,7 +1127,7 @@
         });
       }
     }
-    // 预览区保持禁用（与 demo 一致），上传区恢复可用以便导入下一个文件。
+    // 预览区保持禁用，上传区恢复可用以便导入下一个文件。
     $$('#impA input, #impA button').forEach(function (el) { el.disabled = false; });
   }
 
