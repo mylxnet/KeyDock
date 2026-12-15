@@ -4052,12 +4052,27 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   }
 
   function captureFromEvent(target) {
-    var form = target && (target.form || (target.closest ? target.closest('form') : null));
-    if (!form) return;
     var fields = findLoginForm();
-    if (!fields || fields.form !== form) return;
-    var user = fields.username ? String(fields.username.value || '') : '';
-    var pass = String(fields.password.value || '');
+    var form = null;
+    var user = '';
+    var pass = '';
+    if (fields && fields.password) {
+      form = fields.form;
+      var inScope = !form || form === target
+        || (form.contains && target && form.contains(target));
+      if (!inScope) return;
+      user = fields.username ? String(fields.username.value || '') : '';
+      pass = String(fields.password.value || '');
+    } else {
+      // 提交瞬间表单结构可能已变化（密码框被清空/重建）：退回到事件目标所在容器直接取值。
+      var scope = target && (target.form || (target.closest ? target.closest('form') : null));
+      if (!scope || !scope.querySelector) return;
+      var pw = scope.querySelector('input[type="password"]');
+      if (!pw) return;
+      pass = String(pw.value || '');
+      var un = scope.querySelector('input[type="text"], input[type="email"], input[type="tel"]');
+      user = un ? String(un.value || '') : '';
+    }
     if (!pass) return;
     if (!user) user = stepUsername();   // 分步登录：用户名来自上一页
     writePending({
@@ -4204,7 +4219,13 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       if (uiEntry) repositionKey();
       if (location.href === lastHref) return;
       lastHref = location.href;
-      uiHide();
+      pendingShownAt = 0;                 // 路由变了，允许同一份待保存记录再提示一次
+      if (uiState === 'save' || uiSaveHold) {
+        // AJAX/单页登录常在这里改 URL：不能连带清掉保存提示，重新呈现即可（v1.2.2）。
+        setTimeout(maybePromptSave, 400);
+      } else {
+        uiHide();
+      }
       setTimeout(autoFill, 600);
     }, 1500);
 
