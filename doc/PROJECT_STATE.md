@@ -27,7 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
-| v1.3.0 | 导入扩到主流密码管理器：表头别名表（Bitwarden / LastPass / KeePassXC / 1Password / Apple 密码 / Dashlane / NordPass / RoboForm）、补回标题列、Bitwarden 非登录项跳过、忽略字段条数提示、UTF-8→GB18030 编码兜底 | 本轮改动，待提交 |
+| v1.3.0 | 导入扩到主流密码管理器：表头别名表（Bitwarden / LastPass / KeePassXC / 1Password / Apple 密码 / Dashlane / NordPass / RoboForm）、补回标题列、Bitwarden 非登录项跳过、忽略字段条数提示、UTF-8→GB18030 编码兜底 | 已发布 tag `v1.3.0`，镜像 `sha256:f43d654d…`，GitHub Release |
 | v1.2.4 | 导入页兼容 Chrome / Edge / Firefox 导出的 CSV（name 可选、Firefox 带引号表头与额外列自动忽略）；删除「用示例数据演示」按钮与 10 条假数据 | 已发布 tag `v1.2.4`，镜像 `sha256:0d0ae902…`，GitHub Release |
 | v1.2.3 | 修复 Edge 跨标签共享失效：`kd_sess` 缺失不再丢弃会话（改按本地会话 7 天判断）、新标签页与切回前台静默复用 | 已发布 tag `v1.2.3`，镜像 `sha256:4eb73b29…`；Edge 实机验证通过 |
 | v1.2.2 | 继续修保存提示消失：单页/AJAX 登录路由变化不再 `uiHide()` 清掉提示、无 `<form>` 站点也能写入待保存记录 | 已发布 tag `v1.2.2`，镜像 `sha256:0db5ea70…`；实机验证「登录后岛不再消失、可正常保存」通过 |
