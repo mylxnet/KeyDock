@@ -1506,7 +1506,7 @@
         refreshUi();                       // 让细条角标与岛内提示立刻生效
         // 不打断保存提示：待保存凭据只存在内存里，toast 会清掉它。
         if (uiState === 'save' || uiSaveHold) return;
-        uiToast('有新版本 v' + latest + '，点小钥匙可更新');
+        uiToast('有新版本 v' + latest + '，点顶部细条更新');
       },
       onerror: function () { /* 静默 */ },
       ontimeout: function () { /* 静默 */ }
