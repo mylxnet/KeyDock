@@ -807,6 +807,9 @@
       key: key, fly: fly
     };
     bindUi();
+    // UI 创建时按当前状态渲染一次：版本自检可能早于 UI 创建完成，
+    // 不补这一次的话细条角标会漏掉，直到用户下次交互才出现。
+    refreshUi();
     return ui;
   }
 
@@ -1459,7 +1462,7 @@
   // 更新源是服务端（@updateURL 指向 KD_PUBLIC_URL 下的 .meta.js），不是 GitHub：
   // 先升级镜像，服务端才会返回新的 @version。每小时最多检查一次，失败静默。
   var CHECK_KEY = 'kd.updatecheck';
-  var CHECK_TTL = 3600 * 1000;          // 1 小时：meta 只有几百字节，改小让新版本更快被发现
+  var CHECK_TTL = 60 * 1000;            // 1 分钟：meta 只有几百字节，新版本发布后尽快能发现
   var latestVersion = '';
 
   function scriptBase() {
