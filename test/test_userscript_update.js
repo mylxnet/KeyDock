@@ -29,4 +29,9 @@ test('版本自检拉取 meta 并在发现新版本时给出安装入口', () =>
   assert.ok(src.indexOf("scriptBase() + '.user.js'") >= 0, '未提供 .user.js 安装地址');
   assert.ok(src.indexOf('CHECK_TTL') >= 0, '缺少检查间隔节流');
   assert.ok(src.indexOf('checkUpdate') >= 0, '缺少启动时调用');
+  // 脚本刚升级时绕过节流重查，避免旧记录挡住新版本。
+  assert.ok(src.indexOf('rec.self === VERSION') >= 0, '缺少升级后立即重查');
+  // 入口不能只藏在小钥匙的多账号下拉里：细条角标与岛内提示都要有。
+  assert.ok(src.indexOf('has-update') >= 0, '缺少细条角标');
+  assert.ok(src.indexOf('点这里更新脚本') >= 0, '缺少岛内更新提示');
 });

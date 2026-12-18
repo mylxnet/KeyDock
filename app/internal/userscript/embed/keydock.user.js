@@ -2886,6 +2886,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     // 有未处理的保存提示时，细条右端留一个小圆点，提示可以再次展开。
     '.bar.has-pending::after{content:"";position:absolute;right:6px;top:50%;width:4px;height:4px;',
     'border-radius:50%;background:#fff;transform:translateY(-50%);opacity:.9}',
+    // 发现脚本新版本时，细条右端留一个青色圆点（与待保存的白色圆点区分）。
+    '.bar.has-update::after{content:"";position:absolute;right:6px;top:50%;width:5px;height:5px;',
+    'border-radius:50%;background:#4fd1c5;box-shadow:0 0 6px rgba(79,209,197,.9);transform:translateY(-50%)}',
+    '.island.has-update .island-title{font-weight:600}',
     '.island{position:fixed;top:0;left:50%;z-index:2147483646;display:flex;flex-direction:column;',
     'width:264px;max-width:calc(100vw - 24px);padding:3px 5px 3px 7px;border-radius:16px;',
     'background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow);',
@@ -3129,6 +3133,12 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     });
     ui.island.addEventListener('mouseenter', holdIsland);
     ui.island.addEventListener('mouseleave', scheduleIslandHide);
+    // 展开状态下点岛身直接打开更新页（岛内按钮各自处理点击，不拦截）。
+    ui.island.addEventListener('click', function (e) {
+      if (!latestVersion || uiState !== 'expanded') return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      openUpdate();
+    });
     ui.key.addEventListener('click', onKeyClick);
     ui.mp.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); submitUnlock(); }
@@ -3264,6 +3274,11 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     uiClearTimers();
     ui.title.textContent = '';
     ui.sub.textContent = '';
+    // 发现新版本时，无论当前站点有没有账号，展开岛都能看到入口并点击更新。
+    if (latestVersion) {
+      ui.title.textContent = '有新版本 v' + latestVersion;
+      ui.sub.textContent = '点这里更新脚本';
+    }
     uiSetState('expanded');
   }
 
@@ -3293,9 +3308,13 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     var pending = uiSaveHold && !!uiSaveRec;
     var hide = !uiEntry || (unlocked && accountCount() === 0);
     if (pending) hide = false;               // 待处理的保存要留一个入口
+    if (latestVersion && uiEntry) hide = false;   // 有新版本时也留入口，否则单账号站点点不到
     ui.bar.hidden = hide;
     ui.key.hidden = hide;
     ui.bar.classList.toggle('has-pending', pending);
+    ui.bar.classList.toggle('has-update', !!latestVersion);
+    if (ui.island) ui.island.classList.toggle('has-update', !!latestVersion);
+    if (latestVersion) ui.bar.title = '密钥坞 · 有新版本 v' + latestVersion;
     ui.bar.classList.toggle('is-locked', !unlocked);
     ui.key.classList.toggle('is-locked', !unlocked);
     var label = unlocked ? '用密钥坞填写' : '未解锁，点击输入主密码';
@@ -3781,7 +3800,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   function checkUpdate() {
     var rec = null;
     try { rec = JSON.parse(gmGet(CHECK_KEY) || ''); } catch (e) { rec = null; }
-    if (rec && rec.at && Date.now() - rec.at < CHECK_TTL) {
+    // 脚本刚升级过（记录里的 self 与当前版本不同）就立刻重查，不受节流限制。
+    if (rec && rec.at && rec.self === VERSION && Date.now() - rec.at < CHECK_TTL) {
       if (newerVersion(rec.latest)) latestVersion = rec.latest;
       return;
     }
@@ -3792,9 +3812,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       onload: function (res) {
         var m = res && res.responseText ? /@version\s+([0-9][0-9.]*)/.exec(res.responseText) : null;
         var latest = m ? m[1] : '';
-        try { gmSet(CHECK_KEY, JSON.stringify({ at: Date.now(), latest: latest })); } catch (e) { /* 忽略 */ }
+        try { gmSet(CHECK_KEY, JSON.stringify({ at: Date.now(), latest: latest, self: VERSION })); } catch (e) { /* 忽略 */ }
         if (!newerVersion(latest)) return;
         latestVersion = latest;
+        refreshUi();                       // 让细条角标与岛内提示立刻生效
         // 不打断保存提示：待保存凭据只存在内存里，toast 会清掉它。
         if (uiState === 'save' || uiSaveHold) return;
         uiToast('有新版本 v' + latest + '，点小钥匙可更新');

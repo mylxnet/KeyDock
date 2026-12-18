@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 版本：v1.5.1（`VERSION` 唯一来源）
+- 版本：v1.5.2（`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -27,6 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
+| v1.5.2 | 修复升级提示看不见：细条青色角标 + 展开岛显示更新入口（可点击）、单账号站点保留细条、`kd.updatecheck` 加 `self` 让脚本升级后立刻重查 | 本轮改动，待提交 |
 | v1.5.1 | 脚本版本自检间隔由 24 小时改为 1 小时（`CHECK_TTL`），升镜像后更快看到更新入口 | 已发布 tag `v1.5.1`，镜像 `sha256:8590a5c4…`，GitHub Release |
 | v1.5.0 | 账号列表分页（每页 20/50/100，搜索与切分组回第 1 页）；设备列表加复选框、全选与批量删除（保留单删，含当前设备时走登出） | 已发布 tag `v1.5.0`，镜像 `sha256:5e10d47c…`，GitHub Release；`node --test test/*.js` 181 通过 |
 | v1.4.1 | 脚本版本自检：启动 4 秒后拉 `.meta.js`（每天一次），发现新版本时灵动岛提示一次 + 小钥匙列表常驻「点击更新脚本」入口；请求失败静默、不打断保存提示 | 已发布 tag `v1.4.1`，镜像 `sha256:31b2a616…`，GitHub Release；`node --test` 91 通过 |
