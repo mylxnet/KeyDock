@@ -3750,9 +3750,9 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   // ---------- 脚本版本自检 ----------
 
   // 更新源是服务端（@updateURL 指向 KD_PUBLIC_URL 下的 .meta.js），不是 GitHub：
-  // 先升级镜像，服务端才会返回新的 @version。每天最多检查一次，失败静默。
+  // 先升级镜像，服务端才会返回新的 @version。每小时最多检查一次，失败静默。
   var CHECK_KEY = 'kd.updatecheck';
-  var CHECK_TTL = 24 * 3600 * 1000;
+  var CHECK_TTL = 3600 * 1000;          // 1 小时：meta 只有几百字节，改小让新版本更快被发现
   var latestVersion = '';
 
   function scriptBase() {
