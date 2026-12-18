@@ -3442,6 +3442,23 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return row;
     });
     fly.hidden = false;
+    // 发现新版本时在列表底部加一行入口；点击打开安装地址，由管理器弹安装页。
+    if (latestVersion) {
+      var up = mk('button', 'fly-row');
+      up.type = 'button';
+      up.appendChild(mk('span', 'av', '↑'));
+      var upText = mk('span', 'row-text');
+      upText.appendChild(mk('span', 'row-u', '有新版本 v' + latestVersion));
+      upText.appendChild(mk('span', 'row-s', '点击更新脚本'));
+      up.appendChild(upText);
+      up.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFly();
+        openUpdate();
+      });
+      fly.appendChild(up);
+    }
     placeFly(target);
     requestAnimationFrame(function () { if (ui) ui.fly.classList.add('open'); });
     ui.key.setAttribute('aria-expanded', 'true');
@@ -3728,6 +3745,63 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return false;
     });
     return adopting;
+  }
+
+  // ---------- 脚本版本自检 ----------
+
+  // 更新源是服务端（@updateURL 指向 KD_PUBLIC_URL 下的 .meta.js），不是 GitHub：
+  // 先升级镜像，服务端才会返回新的 @version。每天最多检查一次，失败静默。
+  var CHECK_KEY = 'kd.updatecheck';
+  var CHECK_TTL = 24 * 3600 * 1000;
+  var latestVersion = '';
+
+  function scriptBase() {
+    return API_BASE.replace(/\/+$/, '') + '/' + (LAN_MODE ? 'keydock.lan' : 'keydock');
+  }
+
+  function versionCmp(a, b) {
+    var pa = String(a || '').split('.');
+    var pb = String(b || '').split('.');
+    for (var i = 0; i < 3; i++) {
+      var na = parseInt(pa[i], 10) || 0;
+      var nb = parseInt(pb[i], 10) || 0;
+      if (na !== nb) return na > nb ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function newerVersion(ver) {
+    return !!ver && versionCmp(ver, VERSION) > 0;
+  }
+
+  function openUpdate() {
+    try { window.open(scriptBase() + '.user.js', '_blank', 'noopener'); } catch (e) { /* 忽略 */ }
+  }
+
+  function checkUpdate() {
+    var rec = null;
+    try { rec = JSON.parse(gmGet(CHECK_KEY) || ''); } catch (e) { rec = null; }
+    if (rec && rec.at && Date.now() - rec.at < CHECK_TTL) {
+      if (newerVersion(rec.latest)) latestVersion = rec.latest;
+      return;
+    }
+    GM_xmlhttpRequest({
+      method: 'GET',
+      url: scriptBase() + '.meta.js',
+      timeout: REQUEST_TIMEOUT,
+      onload: function (res) {
+        var m = res && res.responseText ? /@version\s+([0-9][0-9.]*)/.exec(res.responseText) : null;
+        var latest = m ? m[1] : '';
+        try { gmSet(CHECK_KEY, JSON.stringify({ at: Date.now(), latest: latest })); } catch (e) { /* 忽略 */ }
+        if (!newerVersion(latest)) return;
+        latestVersion = latest;
+        // 不打断保存提示：待保存凭据只存在内存里，toast 会清掉它。
+        if (uiState === 'save' || uiSaveHold) return;
+        uiToast('有新版本 v' + latest + '，点小钥匙可更新');
+      },
+      onerror: function () { /* 静默 */ },
+      ontimeout: function () { /* 静默 */ }
+    });
   }
 
   // ---------- 站点匹配 ----------
@@ -4262,6 +4336,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     // 900ms 的那次兜底用于首次会话复用还没完成的场景。
     appearPending();
     setTimeout(appearPending, 900);
+    setTimeout(checkUpdate, 4000);           // 版本自检：每天最多一次，失败静默
     watchSession();                          // 其他标签页解锁后自动复用
   }
 

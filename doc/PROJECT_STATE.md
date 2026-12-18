@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 版本：v1.4.0（`VERSION` 唯一来源）
+- 版本：v1.4.1（`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -27,6 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
+| v1.4.1 | 脚本版本自检：启动 4 秒后拉 `.meta.js`（每天一次），发现新版本时灵动岛提示一次 + 小钥匙列表常驻「点击更新脚本」入口；请求失败静默、不打断保存提示 | 本轮改动，待提交 |
 | v1.4.0 | 站点匹配改为 `host:port`（协议不参与，443/80 归一为无端口）：`itemMatches`、`kd.pending`、`kd.step`、`never_save`、CSV 导入去重键全部改用站点键 | 已发布 tag `v1.4.0`，镜像 `sha256:263828cc…`，GitHub Release；站点键矩阵 11 项全过 |
 | v1.3.1 | 导入新增「已损坏」状态（U+FFFD / 科学计数法用户名默认不勾选、不参与去重）、预览显示识别编码、静态资源补 `Cache-Control: no-cache` | 已发布 tag `v1.3.1`，镜像 `sha256:3f192c31…`，GitHub Release；真实 KeePass 样本 452 行中检出 27 行损坏 |
 | v1.3.0 | 导入扩到主流密码管理器：表头别名表（Bitwarden / LastPass / KeePassXC / 1Password / Apple 密码 / Dashlane / NordPass / RoboForm）、补回标题列、Bitwarden 非登录项跳过、忽略字段条数提示、UTF-8→GB18030 编码兜底 | 已发布 tag `v1.3.0`，镜像 `sha256:f43d654d…`，GitHub Release |
@@ -123,7 +124,7 @@ v1.1.1 修正：内网版原本只 `@include` 私网段，导致「在家打开�
 4. 项目推送后：在 GitHub 删除或缩短 `gh` 使用的细粒度令牌（有效期至 2027-10，存于 WSL `/root/.config/gh/hosts.yml`）。
 5. ~~局域网免密模式验收~~（2026-12-15 通过）：内网下载、内网后台打开、首次输一次主密码后新标签页不再要求输入、内网地址与 90 天令牌均实测正常；剩余可选项是「吊销内网会话」与「非私网来源访问内网端口 403」两项破坏性验证。
 6. 旧镜像清理：ACR 上目前保留 `v1.0.1`/`v1.0.2`/`v1.0.3`/`v1.1.0`/`v1.1.1` 与 `latest`，可按需删掉 v1.1.0 之前的版本。
-7. **脚本版本自检提示（方案已定，暂不实现）**：油猴脚本启动时（或每几小时）用 `GM_xmlhttpRequest` 拉 `<API_BASE>/keydock.meta.js`，解析 `@version` 与自身 `VERSION` 比较；发现新版本时在小钥匙菜单/灵动岛显示「有新版本 vX.Y.Z，点击更新」，点击打开 `<API_BASE>/keydock.<pub|lan>.user.js`，由管理器弹安装页完成升级（管理器不允许脚本静默替换自身，所以只能做到「更快发现 + 一键更新」）。约束：请求失败要静默忽略，不能影响填表；公网版与内网版各自拉自己的 meta；文案与岛上现有样式保持一致。
+7. ~~脚本版本自检提示~~（2026-12-18 已实现，v1.4.1）：启动 4 秒后拉 `<API_BASE>/keydock.<pub|lan>.meta.js`，解析 `@version` 与自身 `VERSION` 按数字段比较；发现新版本时灵动岛提示一次，并在小钥匙账号列表底部常驻「有新版本 vX.Y.Z · 点击更新脚本」，点击打开 `<API_BASE>/keydock.<pub|lan>.user.js` 由管理器完成升级。失败静默、不打断保存提示（`uiToast` 会清掉内存里的待保存凭据）。
 
 ## 构建与验收命令
 
