@@ -62,6 +62,15 @@
     return host;
   }
 
+  // 端口：默认端口（http 的 80、https 的 443）已被 URL 归一为空串。
+  // 与油猴脚本的站点匹配一致——同一主机的不同端口是不同站点。
+  function portOf(url) {
+    try {
+      if (typeof root.URL === 'function') return new root.URL(String(url)).port || '';
+    } catch (e) { /* 无效网址按无端口处理 */ }
+    return '';
+  }
+
   /**
    * 按 RFC 4180 风格切分 CSV。
    * @param {string} text CSV 全文
@@ -232,7 +241,8 @@
         continue;
       }
       var host = hostOf(v.url);
-      var key = baseOf(host) + '\n' + v.user;
+      var port = portOf(v.url);
+      var key = baseOf(host) + (port ? ':' + port : '') + '\n' + v.user;
       if (seen[key]) {
         v.st = 'fdup';
         continue;
@@ -242,7 +252,8 @@
       var ex = null;
       for (var j = 0; j < existingList.length; j++) {
         var it = existingList[j] || {};
-        if (hostOf(it.url) === host && String(it.username === undefined ? '' : it.username) === v.user) {
+        if (hostOf(it.url) === host && portOf(it.url) === port &&
+            String(it.username === undefined ? '' : it.username) === v.user) {
           ex = it;
           break;
         }

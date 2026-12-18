@@ -79,6 +79,21 @@
     try { return PSL.baseDomain(hostname()); } catch (e) { return hostname(); }
   }
 
+  // 站点键：主机 + 非默认端口（https 的 443、http 的 80 已被 URL 归一为空）。
+  // 协议不参与匹配：同一 host:port 上的 http 与 https 视为同一站点；
+  // 同一主机的不同端口（如 :20000 与 :5000）则互不相干。
+  function keyOf(url) {
+    var u;
+    try { u = new URL(String(url || '')); } catch (e) { return ''; }
+    var h = String(u.hostname || '').toLowerCase();
+    if (!h) return '';
+    return u.port ? h + ':' + u.port : h;
+  }
+
+  function siteKey() {
+    return keyOf(location.href);
+  }
+
   function isSecure() {
     // 内网版放宽：它只在家里（内网环境）使用，效率优先，http 站点一律自动填。
     if (LAN_MODE) return true;
@@ -1097,7 +1112,7 @@
       row.appendChild(mk('span', 'av', badgeChar(item.username)));
       var box = mk('span', 'row-text');
       box.appendChild(mk('span', 'row-u', item.username));
-      box.appendChild(mk('span', 'row-s', item.title || itemHost(item.url)));
+      box.appendChild(mk('span', 'row-s', item.title || keyOf(item.url)));
       row.appendChild(box);
       var mark = mk('span', 'row-mark');
       mark.innerHTML = '<svg viewBox="0 0 20 20"><path d="M16.7 3.3a6 6 0 0 0-8.5 0 6 6 0 0 0-.7 7.6l-4 4a1 1 0 0 0 0 1.4l.6.6a1 1 0 0 0 1.4 0l4-4a6 6 0 0 0 7.2-9.6Zm-2.1 2.1a3 3 0 1 1-4.2 4.2 3 3 0 0 1 4.2-4.2Z"/></svg>';
@@ -1195,7 +1210,7 @@
 
   function doNeverSave() {
     var snap = uiSaveRec;
-    var base = (snap && snap.base) || siteBase();
+    var base = (snap && snap.base) || siteKey();
     uiSaveRec = null;
     uiSaveExisting = null;
     uiSaveHold = false;
@@ -1405,26 +1420,24 @@
 
   // ---------- 站点匹配 ----------
 
-  function itemHost(url) {
-    try { return new URL(String(url)).hostname.toLowerCase(); } catch (e) { return ''; }
+  function itemMatches(item, key) {
+    var k = keyOf(item.url);
+    if (!k) return false;
+    // 只看 host:port，不做主域合并：同一主机的不同端口是不同站点。
+    return k === (key || siteKey());
   }
 
-  function itemMatches(item, base) {
-    var h = itemHost(item.url);
-    if (!h) return false;
-    return PSL.baseDomain(h) === (base || siteBase());
-  }
-
-  function matchingItems(base) {
+  function matchingItems(key) {
     return vault.items().filter(function (it) {
-      return it && it.username && it.password && itemMatches(it, base);
+      return it && it.username && it.password && itemMatches(it, key);
     });
   }
 
-  function neverSaved(base) {
+  function neverSaved(key) {
     if (!vault || vault.state !== 'unlocked') return false;
-    var b = base || siteBase();
+    var b = key || siteKey();
     var list = vault.neverSave();
+    // 旧记录只存了主机名，仍按主机兜底。
     return list.some(function (n) { return n.host === b || n.host === hostname(); });
   }
 
@@ -1445,7 +1458,7 @@
 
   function writeStep(username) {
     gmSet(STEP_KEY, JSON.stringify({
-      v: 1, base: siteBase(), username: String(username || ''), at: Date.now()
+      v: 1, base: siteKey(), username: String(username || ''), at: Date.now()
     }));
   }
 
@@ -1455,7 +1468,7 @@
 
   function stepUsername() {
     var step = readStep();
-    if (!step || step.base !== siteBase()) return '';
+    if (!step || step.base !== siteKey()) return '';
     return step.username;
   }
 
@@ -1770,7 +1783,7 @@
     if (!pass) return;
     if (!user) user = stepUsername();   // 分步登录：用户名来自上一页
     writePending({
-      base: siteBase(),
+      base: siteKey(),
       host: hostname(),
       title: document.title || hostname(),
       url: location.origin + location.pathname,

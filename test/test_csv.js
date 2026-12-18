@@ -14,6 +14,29 @@ function parse(text, existing, fname) {
   return KDCsv.parse(text, fname === undefined ? 'test.csv' : fname, existing || []);
 }
 
+test('同一主机的不同端口不算文件内重复', () => {
+  const csv = 'url,username,password\n' +
+    'http://192.168.31.19:20000/,admin,p1\n' +
+    'http://192.168.31.19:5000/,admin,p2\n' +
+    'http://192.168.31.19/,admin,p3\n';
+  const res = parse(csv);
+  assert.deepEqual(res.rows.map((r) => r.st), ['new', 'new', 'new']);
+});
+
+test('与现有账号比对区分端口，默认端口归一', () => {
+  const existing = [
+    { url: 'http://192.168.31.19:20000/', username: 'admin', password: 'p1' },
+    { url: 'https://example.com/', username: 'u', password: 'p' }
+  ];
+  const csv = 'url,username,password\n' +
+    'http://192.168.31.19:5000/,admin,p1\n' +
+    'http://192.168.31.19:20000/,admin,p1\n' +
+    'https://example.com:443/login,u,p\n';
+  const res = parse(csv, existing);
+  // :5000 与 :20000 是不同站点；https 的 :443 与不写端口视为同一站点。
+  assert.deepEqual(res.rows.map((r) => r.st), ['new', 'same', 'same']);
+});
+
 test('BOM 与基本解析、k 序号、文件名原样返回', () => {
   const res = parse('\uFEFFname,url,username,password,note\n淘宝,https://login.taobao.com/,u1,p1,x\n', [], '示例.csv');
   assert.equal(res.fname, '示例.csv');
