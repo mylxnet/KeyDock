@@ -1,6 +1,6 @@
 # 密钥坞 KeyDock 部署手册
 
-> 版本：v1.4.1 · by Mr lin
+> 版本：v1.5.0 · by Mr lin
 > 适用：飞牛 fnOS（x86_64）或任何支持 Docker 的 Linux；镜像为 `linux/amd64` 单二进制，基于 `scratch`，以 UID 10001 非 root 运行。
 
 部署目标是：一个 HTTPS 服务（默认端口 10086），管理后台与脚本分发都由它提供；数据只存在挂载目录里，容器可随时重建。

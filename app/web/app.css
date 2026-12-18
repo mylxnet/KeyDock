@@ -178,6 +178,10 @@ td.ops .btn { margin-left: 4px; }
 .st.fdup { background: var(--k-sub); color: var(--k-warn); }
 .st.bad { background: var(--k-danger-bg); color: var(--k-danger); }
 .st.skip { background: var(--k-sub); color: var(--k-faint); }
+.pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.pager select { padding: 2px 6px; border: 1px solid var(--k-line); border-radius: 4px; background: var(--k-panel); color: var(--k-fg); font: inherit; font-size: 13px; }
+.chk { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; color: var(--k-mut); white-space: nowrap; }
+.devchk { margin: 0; flex: 0 0 auto; }
 .st.broken { background: var(--k-danger-bg); color: var(--k-danger); }
 
 /* 弹窗 */

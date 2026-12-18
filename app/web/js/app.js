@@ -42,12 +42,16 @@
     page: 'items',
     group: 'all',
     q: '',
+    pg: 0,          // 账号列表当前页，0 起
+    pageSize: 20,   // 账号列表每页条数
     busy: false,
     syncing: false,
     unlockMessage: '',
     lastSyncAt: 0,
     network: false
   };
+  // 设备页的多选状态：按设备 id 记录，重新拉取列表后清理已不存在的项。
+  var devSel = {};
 
   function randomId() {
     var bytes = new Uint8Array(16);
@@ -496,11 +500,13 @@
       '<div class="tblwrap"><table><colgroup>' +
       '<col class="col-site"><col class="col-user"><col class="col-group"><col class="col-time"><col class="col-ops">' +
       '</colgroup><thead><tr><th>网站</th><th>用户名</th><th>分组</th><th>修改时间</th><th></th></tr></thead>' +
-      '<tbody id="tb"></tbody></table></div></section></div>';
+      '<tbody id="tb"></tbody></table></div>' +
+      '<div class="pager" id="pager"></div></section></div>';
 
     $$('[data-group]', main).forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.group = btn.getAttribute('data-group');
+        state.pg = 0;
         renderItemsPage(main);
       });
     });
@@ -515,6 +521,7 @@
     var q = $('#q');
     q.addEventListener('input', function () {
       state.q = q.value;
+      state.pg = 0;
       refreshItems();
     });
     refreshItems();
@@ -534,12 +541,18 @@
     var names = groupNameMap();
     var cnt = $('#cnt');
     if (cnt) cnt.textContent = rows.length + ' 个';
+    var pageSize = state.pageSize;
+    var pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    if (state.pg > pages - 1) state.pg = pages - 1;
+    if (state.pg < 0) state.pg = 0;
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="5" class="empty">' +
         (state.q ? '没有匹配的账号' : '这个分组还没有账号') + '</td></tr>';
+      renderPager(0, 1);
       return;
     }
-    tb.innerHTML = rows.map(function (it) {
+    var pageRows = rows.slice(state.pg * pageSize, state.pg * pageSize + pageSize);
+    tb.innerHTML = pageRows.map(function (it) {
       var letter = it.title ? it.title.charAt(0).toUpperCase() : '?';
       var group = it.groupId && names[it.groupId]
         ? '<span class="tag">' + esc(names[it.groupId]) + '</span>'
@@ -561,6 +574,37 @@
     $$('[data-del]', tb).forEach(function (b) {
       b.addEventListener('click', function () { confirmDeleteItem(b.getAttribute('data-del')); });
     });
+    renderPager(rows.length, pages);
+  }
+
+  // 分页器：上一页 / 第 x / y 页 / 下一页，右侧切换每页条数。
+  function renderPager(total, pages) {
+    var el = $('#pager');
+    if (!el) return;
+    if (!total) { el.innerHTML = ''; return; }
+    var sizes = [20, 50, 100].map(function (n) {
+      return '<option value="' + n + '"' + (state.pageSize === n ? ' selected' : '') + '>' + n + '</option>';
+    }).join('');
+    el.innerHTML =
+      '<button class="btn sm" type="button" data-pg="prev"' + (state.pg === 0 ? ' disabled' : '') + '>上一页</button>' +
+      '<span class="note">第 ' + (state.pg + 1) + ' / ' + pages + ' 页</span>' +
+      '<button class="btn sm" type="button" data-pg="next"' + (state.pg >= pages - 1 ? ' disabled' : '') + '>下一页</button>' +
+      '<span class="sp"></span>' +
+      '<label class="note">每页 <select id="pgsize">' + sizes + '</select> 条</label>';
+    $$('[data-pg]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.pg += b.getAttribute('data-pg') === 'next' ? 1 : -1;
+        refreshItems();
+      });
+    });
+    var sel = $('#pgsize');
+    if (sel) {
+      sel.addEventListener('change', function () {
+        state.pageSize = Number(sel.value) || 20;
+        state.pg = 0;
+        refreshItems();
+      });
+    }
   }
 
   function openGroupDialog(id) {
@@ -1184,13 +1228,19 @@
   function renderDevicesPage(main) {
     main.innerHTML = '<div class="page"><h2>设备</h2><div class="sec">' +
       '<div class="list" id="devlist"></div>' +
-      '<div class="row" id="devfoot"><span class="note" id="devnote">删除设备会同时让它退出登录</span>' +
+      '<div class="row" id="devfoot">' +
+      '<label class="chk"><input type="checkbox" id="devall"> 全选</label>' +
+      '<button class="btn sm dan" id="devdel" type="button" disabled>删除所选</button>' +
+      '<span class="note" id="devnote">删除设备会同时让它退出登录</span>' +
+      '<span class="sp"></span>' +
       '<button class="btn dan" id="revokeAll" type="button">退出所有设备</button></div>' +
       '</div></div>';
 
     setStyle($('#devlist'), { marginBottom: '12px', maxHeight: 'none' });
-    setStyle($('#devnote'), { flex: '1' });
+    setStyle($('#devfoot'), { flexWrap: 'wrap' });
     $('#revokeAll').addEventListener('click', revokeAllDevices);
+    $('#devall').addEventListener('change', function () { toggleAllDevices(this.checked); });
+    $('#devdel').addEventListener('click', deleteSelectedDevices);
 
     if (devList) renderDeviceList();
     else $('#devlist').innerHTML = '<div class="empty">读取设备…</div>';
@@ -1209,6 +1259,10 @@
           .catch(function () { return 0; });
       }));
       for (var i = 0; i < list.length; i++) list[i]._unlockCount = counts[i];
+      // 列表刷新后丢掉已删除设备的选择，避免「删除所选」带上不存在的 id。
+      var alive = {};
+      list.forEach(function (d) { alive[d.id] = true; });
+      Object.keys(devSel).forEach(function (id) { if (!alive[id]) delete devSel[id]; });
       devList = list;
       if (state.page === 'devices') renderDeviceList();
     } catch (e) {
@@ -1231,6 +1285,8 @@
     el.innerHTML = list.map(function (d, idx) {
       var bad = (d.failCount || 0) > 0;
       return '<div class="it' + (bad ? ' bad' : '') + '">' +
+        '<input type="checkbox" class="devchk" data-devchk="' + idx + '"' +
+        (devSel[d.id] ? ' checked' : '') + ' aria-label="选择设备">' +
         '<span class="grow"><b class="devname">' + esc(d.name || '未命名设备') + '</b>' +
         (bad ? ' <span class="r-fail devfail">' + d.failCount + ' 次解锁失败</span>' : '') +
         '<br><span class="note mono">首次 ' + esc(formatTime(d.firstAt)) + ' · 最近 ' +
@@ -1254,6 +1310,77 @@
     $$('[data-devdel]', el).forEach(function (b) {
       b.addEventListener('click', function () { deleteDevice(Number(b.getAttribute('data-devdel'))); });
     });
+    $$('[data-devchk]', el).forEach(function (c) {
+      c.addEventListener('change', function () {
+        var d = list[Number(c.getAttribute('data-devchk'))];
+        if (!d) return;
+        if (c.checked) devSel[d.id] = true; else delete devSel[d.id];
+        syncDevFoot();
+      });
+    });
+    syncDevFoot();
+  }
+
+  // 当前列表里被勾选的设备 id（忽略已从列表消失的项）。
+  function devSelectedIds() {
+    var list = devList || [];
+    return Object.keys(devSel).filter(function (id) {
+      if (!devSel[id]) return false;
+      return list.some(function (d) { return d.id === id; });
+    });
+  }
+
+  function syncDevFoot() {
+    var all = $('#devall');
+    var del = $('#devdel');
+    if (!all || !del) return;
+    var n = devSelectedIds().length;
+    var total = (devList || []).length;
+    del.disabled = n === 0;
+    del.textContent = n ? '删除所选（' + n + '）' : '删除所选';
+    all.checked = total > 0 && n === total;
+    all.indeterminate = n > 0 && n < total;
+    all.disabled = total === 0;
+  }
+
+  function toggleAllDevices(checked) {
+    devSel = {};
+    if (checked) (devList || []).forEach(function (d) { devSel[d.id] = true; });
+    renderDeviceList();
+  }
+
+  // 批量删除：逐台调用单台删除接口；碰到当前设备立即走登出路径（令牌已失效）。
+  function deleteSelectedDevices() {
+    var ids = devSelectedIds();
+    if (!ids.length) return;
+    var hasSelf = ids.indexOf(deviceId) >= 0;
+    UI.confirmDialog('删除设备',
+      '删除所选 ' + ids.length + ' 台设备及其解锁记录？' +
+      (hasSelf ? '其中包含当前设备，删除后需要重新输入主密码。' : '这些设备会立即退出登录。'),
+      '删除', async function () {
+        setBusy(true);
+        var done = 0;
+        for (var i = 0; i < ids.length; i++) {
+          try {
+            await api.call('DELETE', '/devices/' + encodeURIComponent(ids[i]));
+            done++;
+            delete devSel[ids[i]];
+            if (ids[i] === deviceId) {
+              setBusy(false);
+              onUnauthorized();
+              return;
+            }
+          } catch (e) {
+            setBusy(false);
+            toast(errorMessage(e));
+            await loadDevices();
+            return;
+          }
+        }
+        setBusy(false);
+        toast('已删除 ' + done + ' 台设备');
+        await loadDevices();
+      }, true);
   }
 
   function openDeviceRename(idx) {
