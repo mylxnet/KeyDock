@@ -47,11 +47,11 @@ password/
 │   ├── crypto.test.html     浏览器测试页（测试向量）
 │   ├── forms/               表单识别测试页（同页/分步/iframe/SPA）
 │   └── test_api.sh          接口冒烟测试
-├── deploy/  docker-compose.yml  .env.example
+├── deploy/  Dockerfile  compose.yaml  compose.fixed.yaml
 ├── scripts/ build.sh  test.sh  push.sh  gen_userscript.sh
 ├── prototype/index.html
 ├── doc/  DESIGN.md  PROJECT.md  PROJECT_STATE.md  DEPLOY.md  tasks/
-├── Dockerfile  VERSION  CHANGELOG.md  README.md  .gitignore
+├── VERSION  CHANGELOG.md  README.md  .gitignore
 ```
 
 ## 3. 加密方案（crypto.js）
@@ -229,8 +229,8 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 
 - 版本号唯一来源：根目录 `VERSION`（如 `1.0.0`）。Go 用 `-ldflags "-X main.version=$(cat VERSION)"`；脚本 `@version` 由构建脚本注入；后台页面从 `/api/v1/status` 读取版本显示「v1.0.0 by Mr lin」。
 - 油猴脚本构建：`scripts/gen_userscript.sh` 负责产出 `app/internal/userscript/embed/` 下的 embed 副本；脚本内容按「元数据头 → shared 模块（crypto/api/psl/vault）→ `userscript/vendor/noble/` 文件 → 脚本主体」顺序拼接，并注入版本号与 `KD_PUBLIC_URL`。
-- `scripts/build.sh`：`set -eo pipefail` → 运行测试 → 生成 userscript → `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath` → `docker build --platform linux/amd64`。
-- Dockerfile：多阶段，构建阶段 `golang:1.22`（阿里云镜像加速），运行阶段 `gcr.io/distroless/static` 不可用时改为 `scratch` + 拷贝 CA 与 zoneinfo；非 root 用户运行（UID 在部署时与 NAS 目录权限对齐）。
+- `scripts/build.sh`：`set -eo pipefail` → 运行测试 → 生成 userscript → `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath` → `docker build --platform linux/amd64 -f deploy/Dockerfile`。
+- `deploy/Dockerfile`：多阶段，构建阶段 `golang:1.22`（阿里云镜像加速），运行阶段 `gcr.io/distroless/static` 不可用时改为 `scratch` + 拷贝 CA 与 zoneinfo；非 root 用户运行（UID 在部署时与 NAS 目录权限对齐）。
 - `scripts/push.sh`：打两个标签 `v1.0.0` 与 `latest`，用 `docker buildx ... --provenance=false --sbom=false` 或经典 `docker build` 生成 v2s2 manifest，推送到 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`。
 - 容量：发布后只保留最近 2–3 个版本标签；构建缓存按 §十二 每周清理。
 - Git：本地仓库 `main`，`git config --local user.name mylxnet`、`user.email mylxnet@qq.com`；每阶段验收通过后一次提交；不推送远程。
@@ -240,7 +240,7 @@ begin（服务端备份 pre_change）→ 客户端解密全部 items/history/gro
 1. NAS 上确认 `ss -tlnp | grep :10086` 无输出；路由器 / IPv6 防火墙放行 10086。
 2. 查 fnOS 证书文件实际位置（部署前实测，写入 DEPLOY.md）。
 3. 建根目录（如 `/vol1/1000/docker/keydock`），并授权容器用户写入：`chown -R 10001:10001 <根目录>`（容器以 UID 10001 运行，目录不可写时服务启动失败并提示）；`docker login` 阿里云。
-4. 拷贝 `deploy/docker-compose.yml` 与 `.env`，`docker compose up -d`。
+4. 按部署环境修改 `deploy/compose.yaml`（挂载源路径按 `deploy/` 目录书写，`../keydock-data`、`../certs` 即仓库根目录下），在仓库根目录执行 `docker compose -f deploy/compose.yaml up -d`。
 5. 浏览器访问 `https://nas.example.com:10086` 初始化。
 
 ## 14. 测试计划

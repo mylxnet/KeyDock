@@ -207,7 +207,7 @@ demo 要完整，覆盖设计方案里的所有页面和主要交互流程，而
    - `app/`（或 `src/`）：主代码
    - `static/` / `templates/`：前端静态资源与模板
    - `doc/`：文档，平铺不分子目录（`DESIGN.md` / `DEPLOY.md` / `PROJECT_STATE.md`）；多 Agent 协作的任务文件例外，放 `doc/tasks/`
-   - `deploy/`：容器编排与部署文件（`docker-compose*.yml`）
+   - `deploy/`：所有部署文件统一放这里（容器编排 `docker-compose*.yml` / `compose.yaml`、`Dockerfile`、反向代理配置、部署与运维脚本等），不在根目录散放
    - `test/`：测试代码（`test_*.py` / `test_*.sh`）
    - `tools/`：用户可直接使用的运维工具
    - `scripts/`：开发者发布脚本（构建 / 打包 / 推送镜像）

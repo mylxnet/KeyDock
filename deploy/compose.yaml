@@ -1,0 +1,41 @@
+services:
+  keydock:
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.4.0
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      KD_ROOT: /kd
+      # 外网 HTTPS：容器内固定 10086（下面映射到宿主机 10000）
+      KD_LISTEN: ":10086"
+      # 内网 HTTP：必须与 10086 不同；访问地址 http://<NAS 的局域网 IP>:10087
+      KD_LAN_LISTEN: ":10087"
+      # 把这行改成你真实使用的访问地址（含端口，与你浏览器里打开后台的地址一致）
+      KD_PUBLIC_URL: "https://nas.example.com:10000"
+      # 可选：内网令牌有效期，默认 90 天
+      # KD_LAN_TTL: "2160h"
+      # 可选：内网版脚本是否仅限私网来源下载，默认 1
+      # KD_LAN_DOWNLOAD_ONLY_PRIVATE: "1"
+    ports:
+      # 外网：宿主机 10000 -> 容器 10086
+      - "10000:10086"
+      # 内网 http：宿主机 10087 -> 容器 10087（左侧可改，右侧必须保持 10087）
+      - "20000:10087"
+    volumes:
+      - type: bind
+        source: ../keydock-data
+        target: /kd
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../certs/fullchain.pem
+        target: /certs/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../certs/privkey.pem
+        target: /certs/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false

@@ -88,7 +88,7 @@
 ├── scripts/                   build.sh、gen_userscript.sh、gen_vectors.js
 ├── prototype/                 已确认的界面 demo
 ├── doc/                       设计与技术文档
-├── Dockerfile
+├── deploy/                    部署文件：Dockerfile、compose.yaml、compose.fixed.yaml
 ├── VERSION                    版本号唯一来源
 ├── README.md
 └── CHANGELOG.md

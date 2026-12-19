@@ -70,7 +70,7 @@ chmod 644 /vol1/1000/docker/keydock-certs/fullchain.pem /vol1/1000/docker/keydoc
 
 ## 5. 启动容器
 
-本项目当前把 compose 文件放在本机维护（未入库），示例内容如下，按实际路径与域名修改后保存为 `docker-compose.yml`。
+部署文件位于仓库 `deploy/` 目录（`deploy/compose.yaml`、`deploy/Dockerfile`）。示例内容如下，按实际路径与域名修改 `deploy/compose.yaml` 后，在仓库根目录执行 `docker compose -f deploy/compose.yaml up -d`（示例中挂载源路径按 `deploy/` 目录书写：`../keydock-data`、`../certs/...` 即仓库根目录下）。下文 `docker compose` 命令若在仓库根目录执行，请加 `-f deploy/compose.yaml`。
 
 ```yaml
 services:

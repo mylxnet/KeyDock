@@ -26,7 +26,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -o "$OUT/keydock" ./cmd/keydock
 
 cd "$ROOT"
-echo "==> docker build --platform linux/amd64 -t $IMAGE ."
-docker build --platform linux/amd64 --build-arg GOPROXY="$GOPROXY" -t "$IMAGE" .
+echo "==> docker build --platform linux/amd64 -f deploy/Dockerfile -t $IMAGE ."
+docker build --platform linux/amd64 --build-arg GOPROXY="$GOPROXY" -f deploy/Dockerfile -t "$IMAGE" .
 
 echo "==> 完成：$OUT/keydock，镜像 $IMAGE"

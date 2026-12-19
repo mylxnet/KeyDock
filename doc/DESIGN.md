@@ -354,12 +354,11 @@ password/
 │   ├── keydock.user.js     脚本模板（含 __KD_* 占位符与 // __KEYDOCK_BUNDLED_MODULES__ 拼接标记）
 │   ├── crypto-pure.js      纯 JS 加密后端（与 shared/crypto.js 同接口，密钥用字节句柄）
 │   └── vendor/noble/       纯 JS 加密库（@noble/hashes 1.8.0、@noble/ciphers 1.3.0，MIT）
-├── deploy/                 docker-compose.yml、.env.example
+├── deploy/                 部署文件：Dockerfile、compose.yaml、compose.fixed.yaml
 ├── scripts/                build.sh、push.sh、gen_userscript.sh
 ├── test/                   Go 单元测试、加密模块测试、serve_forms.mjs 与 forms/ 测试页
 ├── prototype/              已确认的 demo
 ├── doc/                    DESIGN.md、PROJECT.md、PROJECT_STATE.md、DEPLOY.md
-├── Dockerfile
 ├── VERSION                 唯一版本号来源
 ├── CHANGELOG.md
 └── README.md
@@ -367,7 +366,7 @@ password/
 
 ## 10. 部署
 
-`deploy/docker-compose.yml`（示意）：
+`deploy/compose.yaml`（示意）：
 
 ```yaml
 services:

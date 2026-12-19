@@ -1,0 +1,29 @@
+services:
+  keydock:
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:ead39a7
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      KD_ROOT: /kd
+      KD_LISTEN: ":10086"
+      KD_PUBLIC_URL: https://nas.example.com:10000
+    ports:
+      - "10000:10086"
+    volumes:
+      - type: bind
+        source: ../keydock-data
+        target: /kd
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../certs/fullchain.pem
+        target: /certs/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../certs/privkey.pem
+        target: /certs/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false
