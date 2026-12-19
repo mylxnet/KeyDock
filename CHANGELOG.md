@@ -3,6 +3,25 @@
 版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.1.0 by Mr lin`）。
 每个版本按「新增 / 优化 / 修复 / 调整」分类，条目后括号内为对应提交。
 
+## v1.5.6（2026-12-19）
+
+后台署名加上项目仓库链接；整理仓库部署目录与文档。
+
+### 新增
+
+- 管理后台页脚与「设置 → 关于」的「by Mr lin」改为项目仓库链接（`https://github.com/mylxnet/KeyDock`，新窗口打开）
+
+### 调整
+
+- 部署文件统一归入 `deploy/`（`Dockerfile`、`compose.yaml`、`compose.fixed.yaml`），`scripts/build.sh` 改为 `-f deploy/Dockerfile`；compose 示例镜像标签同步为 `v1.5.6`
+- README 移除「更新日志」章节与过期的 `v1.2.0` 提法，版本信息统一为 `1.5.6`
+- `.agent/` agent 约定与内部文件不再入库（加入 `.gitignore`）
+
+### 验证
+
+- `node --check app/web/js/app.js app/web/app.js`：语法通过
+- `node --test test/*.js`：182 通过
+
 ## v1.5.5（2026-12-19）
 
 升级提示改为常驻更新浮条，不再一闪而过。

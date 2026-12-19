@@ -18,6 +18,11 @@
   var formatTime = UI.formatTime;
   var toast = UI.toast;
 
+  var REPO_URL = 'https://github.com/mylxnet/KeyDock';
+  function authorLink() {
+    return '<a class="author-lnk" href="' + REPO_URL + '" target="_blank" rel="noopener">by Mr lin</a>';
+  }
+
   var TEST = root.KD_TEST || null;
   var token = '';
   var deviceId = '';
@@ -220,7 +225,7 @@
   }
 
   function updateVersion() {
-    $('#footVer').textContent = 'v' + (statusInfo.version || '…') + ' by Mr lin';
+    $('#footVer').innerHTML = 'v' + esc(statusInfo.version || '…') + ' ' + authorLink();
   }
 
   // ---------- 测试辅助 ----------
@@ -1580,7 +1585,7 @@
       '</div>' +
       '</div></div>' +
       '<div class="sec"><h3>关于</h3><div class="grid2">' +
-      '<label>版本</label><span>v' + esc(statusInfo.version || '…') + ' by Mr lin</span>' +
+      '<label>版本</label><span>v' + esc(statusInfo.version || '…') + ' ' + authorLink() + '</span>' +
       '<label>数据目录</label><span class="mono">/kd/data/keydock.db</span>' +
       '</div></div></div>';
 

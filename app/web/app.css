@@ -83,6 +83,8 @@ input:focus, select:focus { border-color: var(--k-acc); box-shadow: 0 0 0 3px va
 .dot.bad { background: var(--k-danger); }
 .main { flex: 1; min-height: 0; display: flex; }
 .foot { padding: 6px 20px; font-size: 12px; color: var(--k-faint); border-top: 1px solid var(--k-line2); background: var(--k-panel); display: flex; justify-content: space-between; }
+.foot a.author-lnk, a.author-lnk { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+.foot a.author-lnk:hover, a.author-lnk:hover { color: var(--k-acc); }
 
 /* 居中卡片（初始化/解锁） */
 .center { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }

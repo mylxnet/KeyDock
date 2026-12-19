@@ -1,10 +1,10 @@
 # 密钥坞 KeyDock 项目状态 / 交接
 
-> 更新：2026-12-15 · by Mr lin · 维护者：AWS Quick（总负责与验收）
+> 更新：2026-12-19 · by Mr lin · 维护者：AWS Quick（总负责与验收）
 
 ## 当前版本
 
-- 版本：v1.5.5（`VERSION` 唯一来源）
+- 版本：v1.5.6（`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -27,6 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
+| v1.5.6 | 后台页脚与「设置 → 关于」的署名链接项目仓库；部署文件统一归 `deploy/`；README 移除更新日志章节与旧 v1.2.0 提法；`.agent/` 约定不入库 | 待发布；`node --test test/*.js` 182 通过 |
 | v1.5.5 | 升级提示改为常驻更新浮条（右下角，不自动消失，带「立即更新」「稍后」）；移除 `uiToast('有新版本…')`；「稍后」按版本记 `kd.update.skip`；节流命中缓存也弹浮条 | 已发布 tag `v1.5.5`，镜像 `sha256:63137043…`，GitHub Release；`node --test test/*.js` 182 通过 |
 | v1.5.4 | 自检间隔缩到 1 分钟；`ensureUi()` 末尾补 `refreshUi()`，修复版本自检早于 UI 初始化导致角标丢失 | 已发布 tag `v1.5.4`，镜像 `sha256:78f74bb7…`，GitHub Release；根因确认为 1.5.2 的 1 小时节流挡住 |
 | v1.5.3 | 新版本提示文案改为「点顶部细条更新」，与 v1.5.2 的入口位置一致 | 已发布 tag `v1.5.3`，镜像 `sha256:3e2c98c0…`（与 1.5.2 同构建），GitHub Release |
