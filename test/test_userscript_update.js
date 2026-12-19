@@ -35,3 +35,22 @@ test('版本自检拉取 meta 并在发现新版本时给出安装入口', () =>
   assert.ok(src.indexOf('has-update') >= 0, '缺少细条角标');
   assert.ok(src.indexOf('点这里更新脚本') >= 0, '缺少岛内更新提示');
 });
+
+test('更新提示为常驻浮条：不自动消失，也不走 1.2 秒 toast', () => {
+  // v1.5.5 起：更新提示由独立浮条承担，不再调用 uiToast（它 1.2 秒后自动隐藏）。
+  assert.ok(src.indexOf('function showUpdateBar') >= 0, '缺少常驻更新浮条');
+  assert.ok(src.indexOf("uiToast('有新版本") < 0, '仍在用会 1.2 秒消失的 uiToast 提示更新');
+  assert.ok(src.indexOf('UPDATE_SKIP_KEY') >= 0, '缺少「稍后」的版本记录');
+  // 浮条隐藏在「稍后」回调里，而不是定时器里。
+  const idx = src.indexOf('ui.updLater.addEventListener');
+  assert.ok(idx >= 0, '缺少「稍后」按钮回调');
+  const block = src.slice(idx, idx + 400);
+  assert.ok(block.indexOf('updbar.hidden = true') >= 0, '「稍后」未隐藏浮条');
+  assert.equal(/setTimeout/.test(block), false, '「稍后」不应依赖定时器');
+  // 节流命中（缓存记录）时也要弹出浮条。
+  const cache = src.indexOf('rec.self === VERSION && Date.now() - rec.at < CHECK_TTL');
+  assert.ok(cache >= 0, '未找到节流分支');
+  const cacheBlock = src.slice(cache, cache + 400);
+  assert.ok(cacheBlock.indexOf('showUpdateBar(rec.latest)') >= 0, '缓存命中时未弹浮条');
+});
+

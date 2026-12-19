@@ -578,6 +578,21 @@
     '.bar.has-update::after{content:"";position:absolute;right:6px;top:50%;width:5px;height:5px;',
     'border-radius:50%;background:#4fd1c5;box-shadow:0 0 6px rgba(79,209,197,.9);transform:translateY(-50%)}',
     '.island.has-update .island-title{font-weight:600}',
+    // 独立更新浮条：常驻右下角，不自动消失，只有点「立即更新」或「稍后」才隐藏。
+    '.updbar{position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;flex-direction:column;',
+    'gap:8px;max-width:280px;padding:10px 12px;border-radius:12px;background:var(--glass);',
+    'border:1px solid var(--glass-line);box-shadow:var(--glass-shadow);color:var(--text);',
+    'font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;',
+    '-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}',
+    '.updbar[hidden]{display:none}',
+    '.updbar-title{font-size:12px;font-weight:600;line-height:1.35}',
+    '.updbar-sub{font-size:11px;color:var(--muted);line-height:1.35}',
+    '.updbar-actions{display:flex;gap:6px}',
+    '.updbar-btn{height:24px;padding:0 10px;border-radius:8px;background:var(--accent);color:var(--accent-fg);',
+    'font-size:11px;font-weight:600}',
+    '.updbar-btn:hover{filter:brightness(1.08)}',
+    '.updbar-later{height:24px;padding:0 8px;border-radius:8px;font-size:11px;color:var(--muted)}',
+    '.updbar-later:hover{background:var(--hover);color:var(--text)}',
     '.island{position:fixed;top:0;left:50%;z-index:2147483646;display:flex;flex-direction:column;',
     'width:264px;max-width:calc(100vw - 24px);padding:3px 5px 3px 7px;border-radius:16px;',
     'background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow);',
@@ -793,10 +808,28 @@
     fly.setAttribute('aria-label', '选择账号');
     fly.hidden = true;
 
+    // 独立更新浮条：不依赖登录框，任何页面发现新版本都能常驻显示。
+    var updbar = mk('div', 'updbar');
+    updbar.setAttribute('role', 'status');
+    updbar.hidden = true;
+    var updText = mk('div', 'updbar-title', '');
+    var updSub = mk('div', 'updbar-sub', '');
+    var updActions = mk('div', 'updbar-actions');
+    var updGo = mk('button', 'updbar-btn', '立即更新');
+    updGo.type = 'button';
+    var updLater = mk('button', 'updbar-later', '稍后');
+    updLater.type = 'button';
+    updActions.appendChild(updGo);
+    updActions.appendChild(updLater);
+    updbar.appendChild(updText);
+    updbar.appendChild(updSub);
+    updbar.appendChild(updActions);
+
     sh.appendChild(bar);
     sh.appendChild(island);
     sh.appendChild(key);
     sh.appendChild(fly);
+    sh.appendChild(updbar);
     (document.body || document.documentElement).appendChild(host);
 
     ui = {
@@ -804,7 +837,8 @@
       title: title, sub: sub, lockRow: lockRow, mp: mp, unlockBtn: unlockBtn,
       quick: quick, lockBtn: lockBtn, syncBtn: syncBtn, saveBtn: saveBtn,
       closeBtn: closeBtn, more: more, laterBtn: laterBtn, neverBtn: neverBtn,
-      key: key, fly: fly
+      key: key, fly: fly, updbar: updbar, updText: updText, updSub: updSub,
+      updGo: updGo, updLater: updLater
     };
     bindUi();
     // UI 创建时按当前状态渲染一次：版本自检可能早于 UI 创建完成，
@@ -831,6 +865,13 @@
       openUpdate();
     });
     ui.key.addEventListener('click', onKeyClick);
+    ui.updGo.addEventListener('click', function () { openUpdate(); });
+    ui.updLater.addEventListener('click', function () {
+      if (latestVersion) {
+        try { gmSet(UPDATE_SKIP_KEY, latestVersion); } catch (e) { /* 忽略 */ }
+      }
+      ui.updbar.hidden = true;
+    });
     ui.mp.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); submitUnlock(); }
     });
@@ -1460,9 +1501,10 @@
   // ---------- 脚本版本自检 ----------
 
   // 更新源是服务端（@updateURL 指向 KD_PUBLIC_URL 下的 .meta.js），不是 GitHub：
-  // 先升级镜像，服务端才会返回新的 @version。每小时最多检查一次，失败静默。
+  // 先升级镜像，服务端才会返回新的 @version。每分钟最多检查一次，失败静默。
   var CHECK_KEY = 'kd.updatecheck';
   var CHECK_TTL = 60 * 1000;            // 1 分钟：meta 只有几百字节，新版本发布后尽快能发现
+  var UPDATE_SKIP_KEY = 'kd.update.skip';  // 点过「稍后」的版本号，同版本不再弹浮条
   var latestVersion = '';
 
   function scriptBase() {
@@ -1488,12 +1530,35 @@
     try { window.open(scriptBase() + '.user.js', '_blank', 'noopener'); } catch (e) { /* 忽略 */ }
   }
 
+  // 用户对该版本点过「稍后」，同版本不再弹更新浮条。
+  function updateSkipped(ver) {
+    var s = '';
+    try { s = gmGet(UPDATE_SKIP_KEY) || ''; } catch (e) { s = ''; }
+    return String(s) === String(ver || '');
+  }
+
+  // 独立更新浮条：常驻右下角，不自动消失，直到点「立即更新」或「稍后」。
+  function showUpdateBar(ver) {
+    if (!ver) return;
+    ensureUi();
+    if (!ui || !ui.updbar) return;
+    if (updateSkipped(ver)) { ui.updbar.hidden = true; return; }
+    ui.updText.textContent = '密钥坞有新版本 v' + ver;
+    ui.updSub.textContent = '点「立即更新」安装新脚本';
+    ui.updbar.hidden = false;
+    ui.updbar.setAttribute('data-ver', ver);
+  }
+
   function checkUpdate() {
     var rec = null;
     try { rec = JSON.parse(gmGet(CHECK_KEY) || ''); } catch (e) { rec = null; }
     // 脚本刚升级过（记录里的 self 与当前版本不同）就立刻重查，不受节流限制。
     if (rec && rec.at && rec.self === VERSION && Date.now() - rec.at < CHECK_TTL) {
-      if (newerVersion(rec.latest)) latestVersion = rec.latest;
+      if (newerVersion(rec.latest)) {
+        latestVersion = rec.latest;
+        showUpdateBar(rec.latest);
+        refreshUi();
+      }
       return;
     }
     GM_xmlhttpRequest({
@@ -1506,10 +1571,8 @@
         try { gmSet(CHECK_KEY, JSON.stringify({ at: Date.now(), latest: latest, self: VERSION })); } catch (e) { /* 忽略 */ }
         if (!newerVersion(latest)) return;
         latestVersion = latest;
+        showUpdateBar(latest);             // 常驻浮条，不自动消失
         refreshUi();                       // 让细条角标与岛内提示立刻生效
-        // 不打断保存提示：待保存凭据只存在内存里，toast 会清掉它。
-        if (uiState === 'save' || uiSaveHold) return;
-        uiToast('有新版本 v' + latest + '，点顶部细条更新');
       },
       onerror: function () { /* 静默 */ },
       ontimeout: function () { /* 静默 */ }
@@ -2048,7 +2111,7 @@
     // 900ms 的那次兜底用于首次会话复用还没完成的场景。
     appearPending();
     setTimeout(appearPending, 900);
-    setTimeout(checkUpdate, 4000);           // 版本自检：每天最多一次，失败静默
+    setTimeout(checkUpdate, 4000);           // 版本自检：每分钟最多一次，失败静默；发现新版本弹常驻浮条
     watchSession();                          // 其他标签页解锁后自动复用
   }
 
