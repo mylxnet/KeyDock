@@ -16,3 +16,7 @@ node_modules/
 # 明文导出文件（Edge 密码 CSV）
 *.csv
 !test/**/*.csv
+# Agent 约定与内部文件不入库
+.agent/
+.trae/
+.claude/
