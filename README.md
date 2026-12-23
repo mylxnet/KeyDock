@@ -1,12 +1,12 @@
 # 密钥坞 KeyDock
 
-> 版本：v1.5.6 · by Mr lin
+> 版本：v1.5.7 · by Mr lin
 
 自建的浏览器密码库：用油猴脚本替代浏览器自带密码管理，登录时提示保存、再次打开自动填写；所有数据在浏览器端加密后存到自己的 NAS（飞牛 fnOS + Docker），多台电脑、多种浏览器共用同一个密码库，服务端只保存密文。附带网页管理后台，用于导入浏览器密码、管理账号、备份恢复。
 
 ## 当前状态
 
-- `VERSION` = `1.5.6`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示。
+- `VERSION` = `1.5.7`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示。
 - 发布见 [GitHub Releases](https://github.com/mylxnet/KeyDock/releases)（含油猴脚本与版本说明）；镜像位于阿里云容器镜像仓库 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`；从源码构建见下文。
 - 版本流水、踩坑记录与待办见 [doc/PROJECT_STATE.md](doc/PROJECT_STATE.md)。
 
@@ -29,7 +29,7 @@
 
 内网免密模式（`KD_LAN_LISTEN` 启用）
 - 同一进程多开一个 HTTP 监听，用 `http://内网IP:端口` 访问；只放行私网与回环来源，其余来源直接 403，不信任 `X-Forwarded-For`。
-- 内网版与公网版都匹配所有网站，按使用环境二选一安装：家里装内网版、公司装公网版；公网版额外 `@exclude` 私网段，两份脚本的会话用不同存储键，互不覆盖。
+- 内网版与公网版都全站匹配所有网站，按使用环境二选一安装：家里装内网版、公司装公网版（公司内网 IP 页面由公网版接管）；两份脚本的会话用不同存储键，互不覆盖。
 - 内网来源登录令牌 90 天、剩余不足 24 小时自动续签，首次输入一次主密码后长期免输；公网来源仍是 7 天。
 - 内网 http 页面没有 `crypto.subtle`，后台自动改用纯 JS 加密后端（与原生后端逐字节一致），所以内网也能打开完整管理后台。
 - 设置页新增「吊销内网会话」：epoch +1，内网版脚本下次打开发现不一致就丢弃会话、重新要求主密码。
@@ -125,10 +125,10 @@ cd app && CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -X main.version=$(cat ../VERSION)" -o keydock ./cmd/keydock
 
 # 3) 或完整构建：先跑 Go 测试，再产出 linux/amd64 二进制与 Docker 镜像
-KEYDOCK_IMAGE=keydock:v1.5.6 bash scripts/build.sh
+KEYDOCK_IMAGE=keydock:v1.5.7 bash scripts/build.sh
 ```
 
-`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.5.6`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
+`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.5.7`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
 
 ## 测试
 
@@ -242,4 +242,4 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 
 ---
 
-v1.5.6 by Mr lin
+v1.5.7 by Mr lin

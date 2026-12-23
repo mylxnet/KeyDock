@@ -12,9 +12,13 @@ func TestRender(t *testing.T) {
 	out := string(Render(tmpl, Params{BaseURL: "https://nas.example.com:10086", Version: "1.2.3"}))
 	want := "url=https://nas.example.com:10086 host=nas.example.com ver=1.2.3 " +
 		"name=密钥坞 KeyDock ns=keydock file=keydock lan=false\n" +
-		"// @match        *://*/*\n// @exclude      " + privateURLRegex
+		"// @match        *://*/*"
 	if out != want {
 		t.Fatalf("Render = %q, want %q", out, want)
+	}
+	// 公网版不再排除私网段，公司内网 IP 页面也应触发。
+	if strings.Contains(out, "@exclude") || strings.Contains(out, "@include") {
+		t.Fatalf("公网版应全站匹配，不应再有 @include/@exclude：\n%s", out)
 	}
 }
 

@@ -48,13 +48,6 @@ type Params struct {
 	LAN     bool   // 是否内网版（DESIGN 17.3）
 }
 
-// 私网地址匹配正则：192.168/16、10/8、172.16/12 与回环。
-// 公网版用它作 @exclude，内网版用它作 @include，两份脚本互不重叠。
-const privateHostRegex = `(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|localhost|127\.0\.0\.1)`
-
-// privateURLRegex 为私网地址的完整 URL 正则（含可选端口）。
-const privateURLRegex = `/^https?:\/\/` + privateHostRegex + `(?::\d+)?\//`
-
 // Render 将服务端地址、版本号与形态参数注入模板。
 func Render(tmpl []byte, p Params) []byte {
 	host := hostOf(p.BaseURL)
@@ -65,7 +58,7 @@ func Render(tmpl []byte, p Params) []byte {
 	s = strings.ReplaceAll(s, NamePlaceholder, scriptName(p.LAN))
 	s = strings.ReplaceAll(s, NamespacePlaceholder, namespace(p.LAN))
 	s = strings.ReplaceAll(s, FilePlaceholder, fileName(p.LAN))
-	s = strings.ReplaceAll(s, MetaMatchPlaceholder, metaMatch(p))
+	s = strings.ReplaceAll(s, MetaMatchPlaceholder, metaMatch())
 	s = strings.ReplaceAll(s, LanModePlaceholder, boolLiteral(p.LAN))
 	return []byte(s)
 }
@@ -100,14 +93,10 @@ func boolLiteral(v bool) string {
 
 // metaMatch 生成元数据里的匹配规则行（每行自带 "// " 前缀，可直接替换占位行）。
 //
-// 两份脚本覆盖同一批网站、按使用环境二选一安装（同一浏览器只装一份）：
-//   - 公网版：全站匹配，但排除私网地址，避免与内网版抢同一批内网站点；
-//   - 内网版：全站匹配，因为家里也可能登录外网网站，必须同样生效（DESIGN 17.3）。
-func metaMatch(p Params) string {
-	if !p.LAN {
-		return "@match        *://*/*\n" +
-			"// @exclude      " + privateURLRegex
-	}
+// 公网版与内网版都全站匹配 *://*/*：同一浏览器只装一份（家里装内网版、公司装公网版）。
+// 公网版不再 @exclude 私网段，否则公司内网 IP（如 192.168.x.x）页面无法触发；
+// 内网版也保持全站匹配，家里登录外网网站同样生效（DESIGN 17.3）。
+func metaMatch() string {
 	return "@match        *://*/*"
 }
 
