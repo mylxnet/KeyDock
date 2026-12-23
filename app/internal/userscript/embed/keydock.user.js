@@ -2978,7 +2978,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     '.key.is-locked{color:var(--faint);opacity:.75}',
     '.key.is-locked:hover{color:var(--muted);opacity:1}',
     '.key[hidden]{display:none}',
-    '.fly{position:fixed;z-index:2147483647;min-width:240px;overflow:auto;padding:6px;',
+    '.fly{position:fixed;z-index:2147483647;margin:0;inset:auto;min-width:240px;overflow:auto;padding:6px;',
     'background:var(--panel);border:1px solid var(--line);border-radius:12px;',
     'box-shadow:var(--shadow-fly);color:var(--text);',
     'font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;',
@@ -3018,6 +3018,8 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
   var uiSaveStay = NEED_MS;     // 保存提示停留时长：默认 12 秒，登录成功后 30 秒
   var uiFlyActive = -1;
   var uiFlyRows = [];
+  var flyTopOpen = false;       // 下拉是否已进入浏览器 Top Layer
+  var flyPopoverBroken = false; // showPopover 不可用或失败时回退到 z-index
 
   function mk(tag, cls, text) {
     var el = document.createElement(tag);
@@ -3194,6 +3196,11 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       refreshUi();
     });
     ui.syncBtn.addEventListener('click', syncFromUi);
+    // 点下拉标题/空白区域也收起（账号行自身处理点击），避免面板卡住底下的按钮。
+    ui.fly.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.fly-row')) return;
+      closeFly();
+    });
     ui.saveBtn.addEventListener('click', doSave);
     ui.closeBtn.addEventListener('click', function () {
       clearPending();                 // 用户主动关闭 = 放弃这次保存，避免每次加载反复弹
@@ -3471,6 +3478,30 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     openFly(items, fields);
   }
 
+  // Top Layer：现代浏览器用 manual popover 把下拉提到所有层叠上下文之上；
+  // 不支持或失败时回退到现有 z-index:2147483647。
+  function openFlyTop() {
+    if (!ui || !ui.fly || flyTopOpen || flyPopoverBroken) return;
+    var fly = ui.fly;
+    try {
+      if (!fly.hasAttribute('popover')) fly.setAttribute('popover', 'manual');
+      if (typeof fly.showPopover !== 'function') throw new Error('no popover');
+      fly.showPopover();
+      flyTopOpen = true;
+    } catch (e) {
+      flyPopoverBroken = true;
+      flyTopOpen = false;
+      try { fly.removeAttribute('popover'); } catch (e2) { /* 忽略 */ }
+      try { if (typeof fly.hidePopover === 'function') fly.hidePopover(); } catch (e3) { /* 忽略 */ }
+    }
+  }
+
+  function closeFlyTop() {
+    if (!ui || !ui.fly || !flyTopOpen) return;
+    flyTopOpen = false;
+    try { if (typeof ui.fly.hidePopover === 'function') ui.fly.hidePopover(); } catch (e) { /* 忽略 */ }
+  }
+
   function openFly(items, fields) {
     if (!items || !items.length) return;
     ensureUi();
@@ -3505,6 +3536,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
       return row;
     });
     fly.hidden = false;
+    openFlyTop();
     // 发现新版本时在列表底部加一行入口；点击打开安装地址，由管理器弹安装页。
     if (latestVersion) {
       var up = mk('button', 'fly-row');
@@ -3528,16 +3560,68 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     setFlyActive(-1);
   }
 
+  // 下拉定位：默认在密码框下方，但会避让同一表单里的按钮/输入框等可交互元素，
+  // 避免像阿里云登录页那样把紧贴密码框的「登录」按钮压住；空间不够时依次尝试
+  // 表单下方、密码框上方、表单上方与左右两侧，最后才回退默认位置。
   function placeFly(fields) {
     if (!ui || !fields || !fields.password) return;
+    var fly = ui.fly;
     var rect = fields.password.getBoundingClientRect();
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var margin = 8;
+    var gap = 6;
     var width = Math.max(240, Math.round(rect.width + 28));
-    var left = rect.left;
-    if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - width);
-    ui.fly.style.width = width + 'px';
-    ui.fly.style.left = Math.round(left) + 'px';
-    ui.fly.style.top = Math.round(rect.bottom + 6) + 'px';
-    ui.fly.style.maxHeight = Math.max(160, window.innerHeight - rect.bottom - 20) + 'px';
+    if (width > vw - margin * 2) width = Math.max(200, vw - margin * 2);
+    fly.style.width = width + 'px';
+    fly.style.maxHeight = 'none';
+    var natural = fly.offsetHeight || 160;
+
+    var scope = fields.form || scopeOf(fields.password);
+    var obstacles = [];
+    if (scope && scope !== document.body && scope !== document.documentElement) {
+      var list = scope.querySelectorAll('button, input, select, textarea, a[href]');
+      for (var i = 0; i < list.length; i++) {
+        if (visible(list[i])) obstacles.push(list[i].getBoundingClientRect());
+      }
+    }
+    var sRect = scope && scope.getBoundingClientRect ? scope.getBoundingClientRect() : null;
+    var alignLeft = Math.max(margin, Math.min(vw - margin - width, rect.left));
+    var cands = [
+      { top: rect.bottom + gap, left: alignLeft },
+      { top: (sRect ? sRect.bottom : rect.bottom) + gap, left: alignLeft },
+      { top: rect.top - gap - natural, left: alignLeft },
+      { top: (sRect ? sRect.top : rect.top) - gap - natural, left: alignLeft },
+      { top: rect.top, left: rect.right + gap },
+      { top: rect.top, left: rect.left - gap - width }
+    ];
+    var best = null;
+    for (var c = 0; c < cands.length; c++) {
+      var cd = cands[c];
+      var left = Math.max(margin, Math.min(vw - margin - width, cd.left));
+      var maxH = vh - margin - cd.top;
+      if (cd.top < margin || maxH < 96) continue;
+      var h = Math.min(natural, maxH);
+      var box = { left: left, top: cd.top, right: left + width, bottom: cd.top + h };
+      var overlap = 0;
+      for (var k = 0; k < obstacles.length; k++) {
+        var o = obstacles[k];
+        var ox = Math.min(box.right, o.right) - Math.max(box.left, o.left);
+        var oy = Math.min(box.bottom, o.bottom) - Math.max(box.top, o.top);
+        if (ox > 0 && oy > 0) overlap += ox * oy;
+      }
+      if (!best || overlap < best.overlap) {
+        best = { left: left, top: cd.top, maxH: maxH, overlap: overlap };
+      }
+      if (overlap === 0) break;
+    }
+    if (!best) {
+      var top = Math.max(margin, rect.bottom + gap);
+      best = { left: alignLeft, top: top, maxH: Math.max(120, vh - margin - top), overlap: 0 };
+    }
+    fly.style.left = Math.round(best.left) + 'px';
+    fly.style.top = Math.round(best.top) + 'px';
+    fly.style.maxHeight = Math.max(120, Math.round(best.maxH)) + 'px';
   }
 
   function closeFly() {
@@ -3546,7 +3630,10 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     ui.key.setAttribute('aria-expanded', 'false');
     setFlyActive(-1);
     setTimeout(function () {
-      if (ui && ui.fly && !ui.fly.classList.contains('open')) ui.fly.hidden = true;
+      if (ui && ui.fly && !ui.fly.classList.contains('open')) {
+        closeFlyTop();
+        ui.fly.hidden = true;
+      }
     }, 190);
   }
 
@@ -4196,7 +4283,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         fillAccount(items[0], fields);
         return;
       }
-      openFly(items, fields);
+      // 多个账号时不自动展开下拉，避免一进页面就盖住登录按钮；由用户点小钥匙选择。
     } finally {
       autoFillRunning = false;
     }

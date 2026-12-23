@@ -54,3 +54,22 @@ test('更新提示为常驻浮条：不自动消失，也不走 1.2 秒 toast', 
   assert.ok(cacheBlock.indexOf('showUpdateBar(rec.latest)') >= 0, '缓存命中时未弹浮条');
 });
 
+test('账号下拉：Top Layer + 避让遮挡 + 多账号不自动展开', () => {
+  // 下拉进入 Top Layer（manual popover），失败时回退 z-index。
+  assert.ok(src.indexOf("setAttribute('popover', 'manual')") >= 0, '缺少 manual popover');
+  assert.ok(src.indexOf('showPopover()') >= 0, '缺少 showPopover');
+  assert.ok(src.indexOf('hidePopover()') >= 0, '缺少 hidePopover');
+  assert.ok(src.indexOf('flyPopoverBroken') >= 0, '缺少 popover 回退标记');
+  // 定位避让：会检测可交互元素并计算重叠。
+  assert.ok(src.indexOf('function placeFly') >= 0, '缺少 placeFly');
+  assert.ok(src.indexOf('obstacles') >= 0, '缺少遮挡检测');
+  // 多账号自动填充不再自动展开下拉。
+  const af = src.indexOf('async function autoFill()');
+  assert.ok(af >= 0, '缺少 autoFill');
+  const afEnd = src.indexOf('// ---------- 保存提示', af);
+  const afBlock = src.slice(af, afEnd > af ? afEnd : af + 2000);
+  assert.equal(/openFly\(/.test(afBlock), false, 'autoFill 多账号不应自动 openFly');
+  // 点下拉标题/空白区会收起。
+  assert.ok(src.indexOf("closest('.fly-row')") >= 0, '缺少下拉非选项区点击收起判断');
+});
+

@@ -137,15 +137,16 @@ test('离线保存：密文入队、本地可见并标记 pending', async () => 
   });
   vault.resumeVK(b64(key.vk));
 
+  const plainPw = 'offline-save-secret-0001';
   const saved = await vault.saveItem({
-    url: 'https://mail.example.com/login', username: 'u1', password: 'p1'
+    url: 'https://mail.example.com/login', username: 'u1', password: plainPw
   });
   assert.equal(saved.pending, true);
-  assert.equal(saved.password, 'p1');
+  assert.equal(saved.password, plainPw);
   assert.equal(queued.length, 1);
   assert.equal(queued[0].id, saved.id);
   assert.ok(queued[0].cipher.length > 10, '队列里是密文');
-  assert.equal(queued[0].cipher.indexOf('p1'), -1);
+  assert.equal(queued[0].cipher.indexOf(plainPw), -1);
 
   const items = vault.items();
   assert.equal(items.length, 1);
