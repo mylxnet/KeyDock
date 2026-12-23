@@ -73,3 +73,18 @@ test('账号下拉：Top Layer + 避让遮挡 + 多账号不自动展开', () =>
   assert.ok(src.indexOf("closest('.fly-row')") >= 0, '缺少下拉非选项区点击收起判断');
 });
 
+test('账号下拉：键盘打开、默认选中第一条与回车填写', () => {
+  // 打开后默认选中第一条。
+  assert.ok(src.indexOf('setFlyActive(uiFlyRows.length ? 0 : -1)') >= 0, '下拉打开未默认选中第一条');
+  // 密码框聚焦按 ↓ 触发选账号。
+  const kd = src.indexOf('function onKeydownCapture(e)');
+  assert.ok(kd >= 0, '缺少 onKeydownCapture');
+  const kdEnd = src.indexOf('// 页面跳转后：新页面检查', kd);
+  const block = src.slice(kd, kdEnd > kd ? kdEnd : kd + 4000);
+  assert.ok(block.indexOf("e.key === 'ArrowDown'") >= 0, '缺少 ↓ 打开逻辑');
+  assert.ok(block.indexOf('onlyFields.password === t') >= 0, '未限定当前密码框');
+  assert.ok(block.indexOf('onKeyClick({') >= 0, '未复用钥匙点击逻辑');
+  assert.ok(block.indexOf("e.key === 'Enter' && uiFlyActive >= 0") >= 0, '缺少回车填入逻辑');
+  assert.ok(block.indexOf("e.key >= '1' && e.key <= '9'") >= 0, '缺少数字键快选');
+});
+

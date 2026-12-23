@@ -3557,7 +3557,7 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
     placeFly(target);
     requestAnimationFrame(function () { if (ui) ui.fly.classList.add('open'); });
     ui.key.setAttribute('aria-expanded', 'true');
-    setFlyActive(-1);
+    setFlyActive(uiFlyRows.length ? 0 : -1);   // 默认选中第一条，打开后可直接回车填入
   }
 
   // 下拉定位：默认在密码框下方，但会避让同一表单里的按钮/输入框等可交互元素，
@@ -4405,7 +4405,29 @@ if (typeof globalThis !== "undefined" && typeof KDNoble !== "undefined") globalT
         uiFlyRows[uiFlyActive].click();
         return;
       }
+      if (e.key >= '1' && e.key <= '9') {
+        var idx = Number(e.key) - 1;
+        if (idx < uiFlyRows.length) {
+          e.preventDefault();
+          uiFlyRows[idx].click();
+        }
+        return;
+      }
       return;
+    }
+    // 密码框聚焦时按 ↓：打开多账号选择（单账号直接填入）；下拉已打开时 ↓ 由上面处理。
+    if (e.key === 'ArrowDown') {
+      var t = e.target;
+      if (t && t.tagName === 'INPUT' && String(t.type || '').toLowerCase() === 'password') {
+        var onlyFields = findLoginForm();
+        if (onlyFields && onlyFields.password === t) {
+          if (uiSaveHold && uiSaveRec) return;
+          e.preventDefault();
+          ensureUi();
+          if (ui && !ui.key.hidden) onKeyClick({ preventDefault: function () {}, stopPropagation: function () {} });
+          return;
+        }
+      }
     }
     if (e.key !== 'Enter') return;
     captureFromEvent(e.target);

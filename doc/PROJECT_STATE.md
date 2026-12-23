@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 版本：v1.5.8（`VERSION` 唯一来源）
+- 版本：v1.5.9（`VERSION` 唯一来源）
 - 本地 git：`main`，10 个提交；远程 `origin` = https://github.com/mylxnet/KeyDock （公开、空仓库，**未推送**，`push.default=nothing`）
 - 当前工作副本：`E:\app\mylxnet-vigilant-carnival`（`E:/app/password/.git` 的 worktree）
 - 分工：编码 TRAE（DeepSeek-V4.1-Flash）、测试 CodeBuddy（deepseek-v4.1-flash），配置在 `.agent/agents.env`；启动 `bash .agent/bin/start_stage.sh <阶段>`
@@ -27,6 +27,7 @@
 | 5b | 会话共享（GM 暂存 VK + `kd_sess` 判定）、分步登录、iframe 同主域自动填、跨页保存提示、未解锁小图标、菜单完善 | 本轮改动，待提交 |
 | 6 | 本地密文缓存与离线解锁（方案 A）、离线队列与退避重试、解锁即补传、补传后回填本地；T21/T22 实测通过 | `4a93133` |
 | v1.0.3 | 同一浏览器只输一次主密码：跨标签页会话监听 + 轮询兜底；离线解锁也共享会话（空令牌）；令牌失效只丢本页令牌 | 已提交 `9b0d2d6` |
+| v1.5.9 | 密码框聚焦按 `↓` 打开多账号选择（单账号直接填入）；下拉打开默认选中第一条；`↑↓` 切换、`Enter` 填入、`Esc` 关闭、数字键 1–9 快选 | 待发布；`node --test test/*.js` 184 通过 |
 | v1.5.8 | 账号下拉进 Top Layer（manual popover，失败回退 z-index）；定位避让表单按钮/输入框；多账号自动填充不再自动展开下拉；点下拉标题/空白区收起 | 已发布 tag `v1.5.8`，镜像 `sha256:92f18a9f…`，GitHub Release（含公网/内网脚本附件）；`node --test test/*.js` 183 通过 |
 | v1.5.7 | 公网版脚本移除私网段 `@exclude`，与内网版一样全站 `@match *://*/*`，公司内网 IP 页面可触发；两版仍按「一台设备只装一份」约定 | 已发布 tag `v1.5.7`，镜像 `sha256:38040a02…`，GitHub Release（含公网/内网脚本附件）；`go test ./internal/userscript/`、`node --test test/*.js` 182 通过 |
 | v1.5.6 | 后台页脚与「设置 → 关于」的署名链接项目仓库；部署文件统一归 `deploy/`；README 移除更新日志章节与旧 v1.2.0 提法；`.agent/` 约定不入库 | 已发布 tag `v1.5.6`，镜像 `sha256:9c033724…`，GitHub Release（含公网/内网脚本附件）；`node --test test/*.js` 182 通过 |

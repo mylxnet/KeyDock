@@ -1,6 +1,6 @@
 services:
   keydock:
-    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.5.8
+    image: registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock:v1.5.9
     platform: linux/amd64
     restart: unless-stopped
     environment:

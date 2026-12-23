@@ -1,12 +1,12 @@
 # 密钥坞 KeyDock
 
-> 版本：v1.5.8 · by Mr lin
+> 版本：v1.5.9 · by Mr lin
 
 自建的浏览器密码库：用油猴脚本替代浏览器自带密码管理，登录时提示保存、再次打开自动填写；所有数据在浏览器端加密后存到自己的 NAS（飞牛 fnOS + Docker），多台电脑、多种浏览器共用同一个密码库，服务端只保存密文。附带网页管理后台，用于导入浏览器密码、管理账号、备份恢复。
 
 ## 当前状态
 
-- `VERSION` = `1.5.8`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示。
+- `VERSION` = `1.5.9`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示。
 - 发布见 [GitHub Releases](https://github.com/mylxnet/KeyDock/releases)（含油猴脚本与版本说明）；镜像位于阿里云容器镜像仓库 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`；从源码构建见下文。
 - 版本流水、踩坑记录与待办见 [doc/PROJECT_STATE.md](doc/PROJECT_STATE.md)。
 
@@ -125,10 +125,10 @@ cd app && CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -X main.version=$(cat ../VERSION)" -o keydock ./cmd/keydock
 
 # 3) 或完整构建：先跑 Go 测试，再产出 linux/amd64 二进制与 Docker 镜像
-KEYDOCK_IMAGE=keydock:v1.5.8 bash scripts/build.sh
+KEYDOCK_IMAGE=keydock:v1.5.9 bash scripts/build.sh
 ```
 
-`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.5.8`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
+`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.5.9`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
 
 ## 测试
 
@@ -242,4 +242,4 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 
 ---
 
-v1.5.8 by Mr lin
+v1.5.9 by Mr lin
