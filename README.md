@@ -1,12 +1,12 @@
 # 密钥坞 KeyDock
 
-> 版本：v1.5.9 · by Mr lin
+> 版本：v1.6.0 · by Mr lin
 
 自建的浏览器密码库：用油猴脚本替代浏览器自带密码管理，登录时提示保存、再次打开自动填写；所有数据在浏览器端加密后存到自己的 NAS（飞牛 fnOS + Docker），多台电脑、多种浏览器共用同一个密码库，服务端只保存密文。附带网页管理后台，用于导入浏览器密码、管理账号、备份恢复。
 
 ## 当前状态
 
-- `VERSION` = `1.5.9`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示。
+- `VERSION` = `1.6.0`：端到端加密密码库、管理后台、油猴脚本与局域网免密模式均已交付并在真实 NAS 上实机验证；脚本自带版本自检与常驻更新提示；管理后台仅允许内网来源访问。
 - 发布见 [GitHub Releases](https://github.com/mylxnet/KeyDock/releases)（含油猴脚本与版本说明）；镜像位于阿里云容器镜像仓库 `registry.cn-hangzhou.aliyuncs.com/mylxnet/keydock`；从源码构建见下文。
 - 版本流水、踩坑记录与待办见 [doc/PROJECT_STATE.md](doc/PROJECT_STATE.md)。
 
@@ -36,6 +36,7 @@
 - 内网域名（如 `nas.lan`）可在设置页填写，写进内网版脚本的 `@match`。
 
 管理后台
+- 访问控制：管理后台页面、静态资源与管理类接口（初始化、恢复、改主密码、设备、备份、解锁记录、历史恢复等）仅允许内网来源（RFC1918 私网与回环地址）；公网来源访问一律返回 403，看不到登录页与任何账号列表。外网只保留公网版脚本所需的状态、登录、令牌刷新、同步（仅密文）与离线补传接口。
 - 账号列表、搜索、分组、新增/编辑/删除（软删除，90 天内可找回）、历史版本（每账号保留最近 10 版）。
 - 导入浏览器与密码管理器的 CSV（Chrome / Edge / Firefox / Bitwarden / LastPass / KeePassXC / 1Password / Apple 密码 / Dashlane / NordPass / RoboForm）：浏览器内解析与预览，重复账号逐条选择保留方式；备注、TOTP、分组不入库，但会在预览里提示忽略条数。
 - 设备与解锁记录：每台设备可改名、删除、查看解锁记录（每设备保留 100 条），可一键退出所有设备。
@@ -125,10 +126,10 @@ cd app && CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -X main.version=$(cat ../VERSION)" -o keydock ./cmd/keydock
 
 # 3) 或完整构建：先跑 Go 测试，再产出 linux/amd64 二进制与 Docker 镜像
-KEYDOCK_IMAGE=keydock:v1.5.9 bash scripts/build.sh
+KEYDOCK_IMAGE=keydock:v1.6.0 bash scripts/build.sh
 ```
 
-`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.5.9`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
+`scripts/build.sh` 的输出：`$HOME/build/keydock/out/keydock` 与镜像 `keydock:v1.6.0`（可用 `KEYDOCK_OUT` / `KEYDOCK_IMAGE` 覆盖，`GOPATH`、`GOCACHE`、`GOPROXY` 同样可用环境变量覆盖）。
 
 ## 测试
 
@@ -202,6 +203,9 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 **外网访问不通。**
 服务默认只开 HTTPS。检查：容器是否在运行、`ss -tlnp | grep 10086` 是否有监听、路由器/防火墙是否放行 10086、`KD_PUBLIC_URL` 是否与证书域名一致。仅 IPv6 的网络环境需要 IPv6 放行。
 
+**外网打开 KeyDock 域名显示 403「管理后台仅允许内网访问」。**
+这是正常的访问控制：后台页面与管理接口只允许内网来源（私网/回环）访问。请在家里用内网地址打开后台（如 `http://<NAS内网IP>:10087`）；公司电脑的公网版脚本仍可正常解锁、填写与同步（只走脚本接口且只拿密文）。
+
 **断网时保存的账号，恢复网络后没出现。**
 联网后把鼠标移到顶部细条，在岛内点「同步」即可补传：离线解锁不带令牌，这一步会要求在岛内再输一次主密码，输完自动补传；也可以刷新页面重新解锁，效果相同。补传成功后回到当前页面即可看到。
 
@@ -230,6 +234,8 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 - 内网版的库密钥长期存在浏览器脚本存储里，拿到该浏览器 profile 等同拿到密码库；共享电脑不要装内网版。
 - 吊销只作用于「下次打开」：已经打开的标签页仍可用内存里的库密钥，需要手动锁定或关闭页面。
 - 内网版与公网版**二选一安装**：两者都匹配所有网站，同时装会在同一页面上跑两份脚本；换环境时先卸载另一份。
+- 管理后台的「仅内网访问」按 TCP 源地址（`RemoteAddr`）判断，不信任 `X-Forwarded-For`。若前面加了反向代理/内网穿透，KeyDock 看到的来源会变成代理地址（通常是私网或回环），限制会被绕过或误判；此时必须在反向代理层先限制后台路径，不要直接对公网暴露经代理转发的 KeyDock。
+- 外网来源仍可调用公网版脚本所需的登录与同步接口，返回的是密文与 ID 等元数据（无主密码解不开）；但知道主密码的人仍可在外网通过脚本接口拉取密文，只是看不到管理后台页面、也无法调用设备/备份/改密等管理接口。
 
 ## 文档
 
@@ -242,4 +248,4 @@ HTTP 页面不是安全上下文，`crypto.subtle` 不可用。脚本已统一�
 
 ---
 
-v1.5.9 by Mr lin
+v1.6.0 by Mr lin

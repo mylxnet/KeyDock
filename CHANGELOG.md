@@ -3,6 +3,20 @@
 版本号以根目录 `VERSION` 为唯一来源，构建时注入二进制与界面显示（`v1.1.0 by Mr lin`）。
 每个版本按「新增 / 优化 / 修复 / 调整」分类，条目后括号内为对应提交。
 
+## v1.6.0（2026-12-26）
+
+访问控制：管理后台与敏感接口仅允许内网来源，公网打开返回 403，看不到登录页与任何账号列表。
+
+### 新增
+
+- 管理后台页面与静态资源（`/`、`index.html`、`app.js`、`app.css`、`js/*`、`shared/*`、`icon.svg`、测试页等）仅允许内网来源（RFC1918 私网/回环，按 TCP `RemoteAddr` 判断，不信任 `X-Forwarded-For`）；公网来源返回 403「管理后台仅允许内网访问」
+- 管理类接口仅允许内网来源：初始化 `/init`、恢复 `/recover*`、改主密码 `/rekey/*`、设备 `/devices*`、会话吊销 `/sessions/revoke-all`、历史/恢复 `/items/*/history|restore`、备份 `/backups*` `/settings/backup` `/restore/upload`、目录 `/fs/*`、解锁记录 `/unlocks/{id}`、内网通道管理 `/lan*`；公网调用返回 403 `LAN_ONLY`
+- 公网来源仅保留公网版脚本必需接口：`/api/v1/status`、`/prelogin`、`/login`、`/token/refresh`、`/logout`、`/sync`、`/sync/push`、`/unlocks/offline`；外网脚本照常解锁、填充、同步（仅密文）
+
+### 验证
+
+- `go test ./internal/api/`：通过（新增 `TestAdminLANOnly`：公网后台/静态资源 403、管理接口 403 `LAN_ONLY`、脚本必需接口不被误拦、私网管理接口正常）
+
 ## v1.5.9（2026-12-23）
 
 账号下拉支持纯键盘操作：密码框按 ↓ 打开选择，回车直接填入。

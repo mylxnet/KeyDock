@@ -96,9 +96,49 @@ type handler struct {
 	restoring atomic.Bool
 }
 
+// isAdminWebPath 判断路径是否属于管理后台页面或其静态资源。
+// 公网来源访问这些路径一律 403，看不到后台登录页与界面；脚本下载与脚本 API 不受影响。
+func isAdminWebPath(p string) bool {
+	if p == "/" || p == "/index.html" || p == "/app.js" || p == "/app.css" ||
+		p == "/icon.svg" || p == "/test-assist.js" {
+		return true
+	}
+	return strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/shared/") || strings.HasPrefix(p, "/test/")
+}
+
+// writeLANOnlyPage 拒绝公网来源访问管理后台页面。
+func writeLANOnlyPage(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte("403 管理后台仅允许内网访问\n"))
+}
+
+// publicScriptAPIs 是公网来源仍可调用的接口白名单（公网版油猴脚本所需）：
+// 登录、令牌刷新、同步（仅密文）与离线补传；其余管理类接口一律仅限内网。
+var publicScriptAPIs = map[string]bool{
+	"/api/v1/prelogin":        true,
+	"/api/v1/login":           true,
+	"/api/v1/token/refresh":   true,
+	"/api/v1/logout":          true,
+	"/api/v1/sync":            true,
+	"/api/v1/sync/push":       true,
+	"/api/v1/unlocks/offline": true,
+}
+
+func publicScriptAPIAllowed(p string) bool {
+	return p == "/api/v1/status" || publicScriptAPIs[p]
+}
+
 // ServeHTTP 统一设置安全头后分发路由。
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.setSecurityHeaders(w)
+
+	// A1 访问控制：管理后台页面与静态资源仅允许内网来源访问。
+	if !lan.SourceIsPrivate(r) && isAdminWebPath(r.URL.Path) {
+		writeLANOnlyPage(w)
+		return
+	}
 
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		h.serveAPI(w, r)

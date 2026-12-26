@@ -84,6 +84,7 @@ func newTestHandler(t *testing.T, s *store.Store) http.Handler {
 func do(t *testing.T, h http.Handler, method, target string, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
+	req.RemoteAddr = "192.168.1.50:40000" // 默认内网来源；公网限制由专门用例验证
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}

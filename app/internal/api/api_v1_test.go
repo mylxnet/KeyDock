@@ -97,6 +97,9 @@ func (e *testEnv) request(t *testing.T, method, target string, body any, headers
 		}
 	}
 	req := httptest.NewRequest(method, target, r)
+	// 默认模拟内网来源：A1 访问控制下后台与敏感接口仅允许私网来源；
+	// 验证公网来源限制的用例用 requestFrom 显式指定地址。
+	req.RemoteAddr = "192.168.1.50:40000"
 	if headers == nil {
 		headers = map[string]string{}
 	}

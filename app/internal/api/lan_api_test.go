@@ -20,7 +20,7 @@ const lanTestIndex = `<html><head>
 </head><body></body></html>`
 
 // newLanTestEnv 构造启用内网通道的测试环境。
-// 默认来源地址是 192.0.2.1（非私网），需要私网来源时调用 private()。
+// e.request 默认模拟私网来源；需要指定公网来源时用 requestFrom。
 func newLanTestEnv(t *testing.T, onlyPrivate bool) *testEnv {
 	t.Helper()
 	clock := &testClock{t: time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)}
@@ -219,8 +219,102 @@ func TestIndexCryptoBackend(t *testing.T) {
 		t.Fatalf("内网首页应使用纯 JS 加密后端，实际=%s", rec.Body.String())
 	}
 
+	// A1：公网来源不允许打开管理后台首页。
 	rec = e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/", "203.0.113.9:5000", nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/shared/crypto.js") {
-		t.Fatalf("公网首页应保持原生加密后端，实际=%d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "管理后台仅允许内网访问") {
+		t.Fatalf("公网首页应返回 403 内网限制提示，实际=%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestAdminLANOnly A1 访问控制：
+// 公网来源看不到管理后台页面/静态资源，也调用不了管理类接口；
+// 公网版脚本所需的下载、状态、登录、刷新、同步、离线补传仍可用。
+func TestAdminLANOnly(t *testing.T) {
+	e := newLanTestEnv(t, true)
+	e.initOK(t)
+
+	const priv = "192.168.1.50:5000"
+	const pub = "203.0.113.9:5000"
+
+	// 私网来源仍可打开后台。
+	rec := e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/", priv, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("私网首页 = %d, want 200", rec.Code)
+	}
+
+	// 公网来源：后台页面与静态资源一律 403，且不返回登录页内容。
+	for _, target := range []string{"/", "/index.html", "/app.js", "/app.css", "/icon.svg", "/js/app.js", "/shared/crypto.js", "/test-assist.js", "/test/crypto.test.html"} {
+		rec = e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086"+target, pub, nil)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("公网 GET %s = %d, want 403", target, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "密钥坞 KeyDock") || strings.Contains(rec.Body.String(), "<html") {
+			t.Fatalf("公网 GET %s 不应返回后台页面内容: %s", target, rec.Body.String())
+		}
+	}
+
+	// 公网来源：脚本下载与共享代码仍可用。
+	rec = e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/keydock.user.js", pub, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("公网脚本下载 = %d, want 200", rec.Code)
+	}
+	rec = e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/keydock.meta.js", pub, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("公网 meta 下载 = %d, want 200", rec.Code)
+	}
+
+	// 公网来源：管理类接口全部 403 LAN_ONLY。
+	adminAPI := [][2]string{
+		{http.MethodPost, "/api/v1/init"},
+		{http.MethodPost, "/api/v1/recover"},
+		{http.MethodGet, "/api/v1/recover/prelogin"},
+		{http.MethodPost, "/api/v1/rekey/begin"},
+		{http.MethodPost, "/api/v1/rekey/commit"},
+		{http.MethodGet, "/api/v1/devices"},
+		{http.MethodPatch, "/api/v1/devices/abc"},
+		{http.MethodDelete, "/api/v1/devices/abc"},
+		{http.MethodGet, "/api/v1/devices/abc/unlocks"},
+		{http.MethodPost, "/api/v1/sessions/revoke-all"},
+		{http.MethodGet, "/api/v1/items/abc/history"},
+		{http.MethodPost, "/api/v1/items/abc/restore"},
+		{http.MethodGet, "/api/v1/backups"},
+		{http.MethodPost, "/api/v1/restore/upload"},
+		{http.MethodGet, "/api/v1/settings/backup"},
+		{http.MethodGet, "/api/v1/fs/dirs"},
+		{http.MethodPost, "/api/v1/fs/mkdir"},
+		{http.MethodGet, "/api/v1/lan"},
+		{http.MethodPost, "/api/v1/lan/revoke"},
+		{http.MethodGet, "/api/v1/lan/epoch"},
+	}
+	for _, c := range adminAPI {
+		rec = e.requestFrom(t, c[0], "https://nas.example.com:10086"+c[1], pub, nil)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("公网 %s %s = %d, want 403 (%s)", c[0], c[1], rec.Code, rec.Body.String())
+		}
+		if code := decodeErr(t, rec).Error.Code; code != "LAN_ONLY" {
+			t.Fatalf("公网 %s %s 错误码 = %q, want LAN_ONLY", c[0], c[1], code)
+		}
+	}
+
+	// 公网来源：脚本必需接口仍放行（未带令牌时应是 401/400，而不是 403）。
+	for _, c := range [][2]string{
+		{http.MethodGet, "/api/v1/status"},
+		{http.MethodGet, "/api/v1/prelogin"},
+		{http.MethodPost, "/api/v1/token/refresh"},
+		{http.MethodPost, "/api/v1/logout"},
+		{http.MethodGet, "/api/v1/sync?since=0"},
+		{http.MethodPost, "/api/v1/sync/push"},
+		{http.MethodPost, "/api/v1/unlocks/offline"},
+	} {
+		rec = e.requestFrom(t, c[0], "https://nas.example.com:10086"+c[1], pub, nil)
+		if rec.Code == http.StatusForbidden {
+			t.Fatalf("公网脚本接口 %s %s 被误拦 403: %s", c[0], c[1], rec.Body.String())
+		}
+	}
+
+	// 私网来源访问管理接口不应被 LAN_ONLY 拦截。
+	rec = e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/api/v1/devices", priv, nil)
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("私网访问管理接口被误拦 403: %s", rec.Body.String())
 	}
 }
