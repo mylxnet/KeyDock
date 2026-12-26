@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"keydock/internal/auth"
-	"keydock/internal/lan"
 	"keydock/internal/store"
 )
 
@@ -68,8 +67,8 @@ func (h *handler) routeAPI(w http.ResponseWriter, r *http.Request) {
 		h.status(w, r)
 		return
 	}
-	// A1 访问控制：除公网版脚本必需接口外，管理类接口仅允许内网来源访问。
-	if !lan.SourceIsPrivate(r) && !publicScriptAPIAllowed(r.URL.Path) {
+	// A1 访问控制：除公网版脚本必需接口外，管理类接口只允许内网访问。
+	if !publicScriptAPIAllowed(r.URL.Path) && !h.adminAllowed(r) {
 		writeError(w, http.StatusForbidden, "LAN_ONLY", "管理后台与敏感操作仅允许内网访问")
 		return
 	}

@@ -3,6 +3,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -130,12 +131,38 @@ func publicScriptAPIAllowed(p string) bool {
 	return p == "/api/v1/status" || publicScriptAPIs[p]
 }
 
+type publicListenerKey struct{}
+
+// PublicListener 包装公网监听端口的处理器，标记请求来自公网端口。
+// 启用内网通道后，公网监听上即使来源地址是私网（端口映射/反代改写来源），
+// 也一律不提供管理后台与管理接口，避免按来源 IP 判断被绕过。
+func PublicListener(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), publicListenerKey{}, true)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func fromPublicListener(r *http.Request) bool {
+	v, _ := r.Context().Value(publicListenerKey{}).(bool)
+	return v
+}
+
+// adminAllowed 判断当前请求是否允许访问管理后台与管理接口。
+// 启用内网通道时只认内网监听端口；未启用内网通道时退回按来源 IP 判断。
+func (h *handler) adminAllowed(r *http.Request) bool {
+	if fromPublicListener(r) && h.deps.Lan.Enabled {
+		return false
+	}
+	return lan.SourceIsPrivate(r)
+}
+
 // ServeHTTP 统一设置安全头后分发路由。
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.setSecurityHeaders(w)
 
-	// A1 访问控制：管理后台页面与静态资源仅允许内网来源访问。
-	if !lan.SourceIsPrivate(r) && isAdminWebPath(r.URL.Path) {
+	// A1 访问控制：管理后台页面与静态资源只允许内网访问。
+	if isAdminWebPath(r.URL.Path) && !h.adminAllowed(r) {
 		writeLANOnlyPage(w)
 		return
 	}

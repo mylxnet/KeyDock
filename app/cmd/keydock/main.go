@@ -187,9 +187,14 @@ func run() error {
 		PureJS: userscript.PureCrypto(),
 	})
 
+	// 启用内网通道时，公网监听端口只提供脚本与脚本 API；管理后台只在内网监听提供。
+	var publicHandler http.Handler = handler
+	if lanLn != nil {
+		publicHandler = api.PublicListener(handler)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           handler,
+		Handler:           publicHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		TLSConfig: &tls.Config{
 			MinVersion:     tls.VersionTLS12,

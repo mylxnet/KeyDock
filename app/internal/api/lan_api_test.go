@@ -318,3 +318,64 @@ func TestAdminLANOnly(t *testing.T) {
 		t.Fatalf("私网访问管理接口被误拦 403: %s", rec.Body.String())
 	}
 }
+
+// TestAdminPublicListenerAlwaysBlocks 启用内网通道时，公网监听端口始终不提供管理后台，
+// 即使来源 IP 被端口映射/反代改写成私网地址（模拟 RemoteAddr=192.168.x.x）也不能进入；
+// 内网监听仍可正常访问管理后台。
+func TestAdminPublicListenerAlwaysBlocks(t *testing.T) {
+	e := newLanTestEnv(t, true)
+	e.initOK(t)
+
+	pub := PublicListener(e.h)
+	doPub := func(method, target string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, nil)
+		req.RemoteAddr = "192.168.31.19:54321" // 特殊：公网监听上看到的是私网地址
+		rec := httptest.NewRecorder()
+		pub.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 公网监听：后台页面/静态资源即便来源是私网也 403。
+	for _, target := range []string{"/", "/index.html", "/app.js", "/app.css", "/icon.svg", "/js/app.js", "/shared/crypto.js", "/test-assist.js"} {
+		rec := doPub(http.MethodGet, "https://nas.example.com:10086"+target)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("公网监听 GET %s = %d, want 403", target, rec.Code)
+		}
+	}
+	// 公网监听：管理类接口即便来源是私网也 403 LAN_ONLY。
+	for _, c := range [][2]string{
+		{http.MethodPost, "/api/v1/init"},
+		{http.MethodGet, "/api/v1/devices"},
+		{http.MethodDelete, "/api/v1/devices/abc"},
+		{http.MethodGet, "/api/v1/backups"},
+		{http.MethodPost, "/api/v1/rekey/begin"},
+		{http.MethodGet, "/api/v1/lan/epoch"},
+	} {
+		rec := doPub(c[0], "https://nas.example.com:10086"+c[1])
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("公网监听 %s %s = %d, want 403", c[0], c[1], rec.Code)
+		}
+		if code := decodeErr(t, rec).Error.Code; code != "LAN_ONLY" {
+			t.Fatalf("公网监听 %s %s 错误码 = %q, want LAN_ONLY", c[0], c[1], code)
+		}
+	}
+	// 公网监听：脚本下载与脚本 API 仍放行。
+	if rec := doPub(http.MethodGet, "https://nas.example.com:10086/"); rec.Code != http.StatusForbidden {
+		t.Fatalf("公网监听首页 = %d, want 403", rec.Code)
+	}
+	if rec := doPub(http.MethodGet, "https://nas.example.com:10086/keydock.user.js"); rec.Code != http.StatusOK {
+		t.Fatalf("公网监听脚本下载 = %d, want 200", rec.Code)
+	}
+	if rec := doPub(http.MethodGet, "https://nas.example.com:10086/api/v1/status"); rec.Code != http.StatusOK {
+		t.Fatalf("公网监听 status = %d, want 200", rec.Code)
+	}
+	if rec := doPub(http.MethodGet, "https://nas.example.com:10086/api/v1/sync?since=0"); rec.Code == http.StatusForbidden {
+		t.Fatalf("公网监听 sync 被误拦 403: %s", rec.Body.String())
+	}
+
+	// 内网监听（lan.Guard 后的同一 handler）：私网来源可正常打开后台。
+	privRec := e.requestFrom(t, http.MethodGet, "https://nas.example.com:10086/", "192.168.31.19:54321", nil)
+	if privRec.Code != http.StatusOK {
+		t.Fatalf("内网监听首页 = %d, want 200", privRec.Code)
+	}
+}
